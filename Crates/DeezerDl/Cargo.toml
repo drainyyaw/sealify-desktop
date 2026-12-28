@@ -1,0 +1,26 @@
+[package]
+name = "deezer-dl"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Deezer downloader: public metadata, playlists and BF_CBC_STRIPE track decryption with an arl account cookie."
+
+[dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "json", "stream", "cookies"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "time", "net", "sync"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+md5 = "0.7"
+blowfish = "0.9"
+cbc = "0.1"
+youtube-dl = { path = "../YoutubeDl" }
+soundcloud-dl = { path = "../SoundCloudDl" }
+
+[dev-dependencies]
+tempfile = "3"
+
+[[bin]]
+name = "deezer-dl"
+path = "src/main.rs"

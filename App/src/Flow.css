@@ -1,0 +1,28 @@
+.flowSurface{
+  --pad:clamp(16px,2vw,26px);--inside:clamp(9px,calc(var(--panel-radius) * .6),15px);
+  --screen:color-mix(in srgb,var(--card) 93%,#a68d59);--grid:color-mix(in srgb,currentColor 9%,transparent);
+  --amber:#ba8225;--deck-a:#087c70;--deck-b:#bd4b24;--head:#342a24;
+  font-size:clamp(13px,.96rem,15px);font-weight:550;font-variant-numeric:tabular-nums;
+}
+:root[data-tone=dark] .flowSurface{
+  --screen:#151718;--amber:#e3b05d;--deck-a:#66dbbc;--deck-b:#ffa071;--head:#fffaf3;
+}
+.flowSurface button:focus-visible,.flowSurface .readout:has(:focus-visible){outline:2px solid var(--accent-ink);outline-offset:1px}
+.flowSurface .parameter{--mark:var(--accent);--wash:color-mix(in srgb,var(--mark) 15%,transparent);
+  display:grid;grid-template-rows:auto 1fr;gap:.54em;min-width:0;text-align:center;align-items:center;color:var(--muted);font-size:.94em;font-weight:620}
+.flowSurface .parameter:has(:disabled){opacity:.55}
+.flowSurface .readout{
+  position:relative;isolation:isolate;display:grid;place-items:center;border-radius:10px;
+  color:var(--text,#302923);background:var(--tint);height:clamp(43px,6.2vh,54px);min-width:0;
+  transition:background-color var(--quick),--fill var(--quick) var(--ease);
+}
+.flowSurface .readout::after{
+  content:'';position:absolute;inset:0;border:1.5px solid var(--mark);border-radius:inherit;opacity:.56;pointer-events:none;
+  mask:linear-gradient(#000 0 0) left top,linear-gradient(#000 0 0) right top,linear-gradient(#000 0 0) left bottom,linear-gradient(#000 0 0) right bottom;
+  mask-size:12px 12px;mask-repeat:no-repeat;transition:opacity var(--quick),mask-size var(--smooth) var(--ease);
+}
+.flowSurface .readout:has(:enabled:hover,:focus-visible){background-color:color-mix(in srgb,var(--mark) 7%,transparent)}
+.flowSurface .readout:has(:enabled:hover)::after{opacity:1;mask-size:19px 18px}
+.flowSurface .readout:has(:focus-visible)::after{opacity:0}
+@media(max-height:650px){.flowSurface .readout{height:38px}.flowSurface .parameter{gap:.36em}}
+@media(forced-colors:active){.flowSurface .readout{outline:1px solid ButtonText}.flowSurface [aria-pressed=true]{outline:2px solid Highlight;outline-offset:-3px}}

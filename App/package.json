@@ -1,0 +1,28 @@
+{
+  "name": "sealify",
+  "version": "0.12.10",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "build": "vite build",
+    "icons": "node scripts/export-logos.mjs",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "start": "npm run build && cargo run -p sealify",
+    "release": "npm run build && cargo build -p sealify --release --locked"
+  },
+  "dependencies": {
+    "@lucide/svelte": "^1.0.0",
+    "@tauri-apps/api": "^2.9.0",
+    "lrc-kit": "1.2.1",
+    "svelte": "^5.46.4",
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.0.0",
+    "playwright-core": "^1.66.1",
+    "svelte-check": "^4.3.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.0.0"
+  }
+}

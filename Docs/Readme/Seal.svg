@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="Подмигивающий тюлень Sealify">
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      #head { transform-origin: 512px 583px; animation: nod 5s ease-in-out infinite; }
+      #eye { transform-origin: 658px 531px; animation: blink 5s ease-in-out infinite; }
+      #wink { animation: wink 5s ease-in-out infinite; }
+    }
+    @keyframes nod {
+      0%, 44%, 100% { transform: rotate(0deg) }
+      60%, 86% { transform: rotate(7.4deg) }
+      96% { transform: rotate(-2deg) }
+    }
+    @keyframes blink {
+      0%, 46%, 94%, 100% { opacity: 0; transform: scaleY(.05) }
+      50%, 90% { opacity: 1; transform: scaleY(1) }
+    }
+    @keyframes wink { 0%, 45%, 95%, 100% { opacity: 1 } 47%, 93% { opacity: 0 } }
+  </style>
+  <rect width="1024" height="1024" rx="244" fill="#101010"/>
+  <g id="head">
+    <g transform="rotate(-7.4 512 583)" fill="#ece7da">
+      <path d="M174 578C174 389 325 251 511 251c191 0 339 139 339 330 0 196-128 334-338 334S174 774 174 578Z"/>
+      <g fill="none" stroke="#ece7da" stroke-width="48" stroke-linecap="round">
+        <path d="m138 599 84 16m-104 73 100-7m-37 97 77-33M810 562l77-46m-78 102 103-15m-119 68 65 21"/>
+        <path d="m372 201-22-38m150 6v-55m118 77 29-38" stroke-width="50"/>
+      </g>
+      <g fill="#101010">
+        <ellipse cx="356" cy="531" rx="43" ry="45.5"/>
+        <ellipse id="eye" cx="658" cy="531" rx="43" ry="45.5" opacity="0"/>
+        <path d="M467 583c0-31 90-33 90 0 0 16-21 37-45 37s-45-20-45-37Z"/>
+      </g>
+      <g stroke="#101010" fill="none" stroke-width="43" stroke-linecap="round" stroke-linejoin="round">
+        <path id="wink" d="M697 484l-74 55 84 25" stroke-width="45"/>
+        <path d="M435 645c25 28 78 21 77-32 7 52 63 55 84 24"/>
+      </g>
+    </g>
+  </g>
+</svg>

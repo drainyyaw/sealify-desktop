@@ -1,0 +1,132 @@
+:root[data-glass=on]{
+  --glass-base:rgb(255 252 248 / calc(.38 - .32 * var(--glass-clear)));
+  --glass-over:rgb(255 254 251 / calc(.73 - .38 * var(--glass-clear)));
+  --glass-light:calc(.68 * var(--glass-shine));
+  --glass-reflection:var(--glass-shine);
+  --glass-line:#80513119;
+  --glass-depth:#6637100b;
+  --glass-glint:linear-gradient(122deg,rgb(255 255 255 / var(--glass-light)),transparent 36%,transparent 72%,rgb(255 255 255 / calc(.45 * var(--glass-light)))),
+    linear-gradient(178deg,rgb(255 255 255 / calc(.41 * var(--glass-light))),transparent 55%);
+  --control-glint:linear-gradient(135deg,rgb(255 255 255 / calc(.28 * var(--glass-shine))),transparent 43%,rgb(255 255 255 / calc(.1 * var(--glass-shine))));
+  --glass-edge:inset 0 0 0 1px var(--glass-line),inset 0 1px 1px rgb(255 255 255 / calc(1.55 * var(--glass-light))),inset 0 -1px 2px var(--glass-depth);
+  --panel-surface:var(--glass-glint),var(--glass-base);
+  --panel-shadow:var(--glass-edge),0 3px 10px -3px var(--glass-depth);
+  --library-blur:blur(calc(18px + var(--glass-blur) / 6));
+  --library-surface:var(--glass-glint),rgb(var(--window-rgb) / calc(.50 - .32 * var(--glass-clear)));
+  --library-filter:var(--library-blur) saturate(135%) drop-shadow(0 0 0 var(--card));
+  --floating-surface:var(--glass-glint),rgb(var(--card-rgb) / calc(1 - var(--glass-clear) * .035));
+}
+:root[data-glass=on][data-tone=dark]{
+  --glass-base:rgb(89 87 94 / calc(.16 - .1 * var(--glass-clear)));
+  --glass-over:rgb(120 117 125 / calc(.21 - .11 * var(--glass-clear)));
+  --glass-light:calc(.055 * var(--glass-shine));
+  --glass-reflection:calc(.11 * var(--glass-shine));
+  --glass-glint:linear-gradient(155deg,rgb(255 249 242 / var(--glass-light)),transparent 56%,rgb(0 0 0 / calc(.55 * var(--glass-light))));
+  --control-glint:linear-gradient(165deg,rgb(255 249 242 / var(--glass-light)),transparent 72%);
+  --glass-edge:inset 0 1px rgb(255 255 255 / var(--glass-light));
+  --panel-shadow:var(--glass-edge),0 2px 6px #0000000f;
+  --library-surface:var(--glass-glint),rgb(16 15 19 / calc(.25 - .18 * var(--glass-clear)));
+  --library-filter:var(--library-blur) saturate(145%) contrast(.85) brightness(.75) drop-shadow(0 0 0 #111);
+  --rim:#ffffff09;
+}
+
+@container scroll-state(stuck: top){
+  :root[data-glass=on][data-tone=dark] .libraryBar>*{--muted:#dedbd9;--accent-ink:var(--custom-ink,#ffb697)}
+}
+
+:root[data-glass=on] :is(.glassTile,.choices button,.publication[data-provider] .summary,
+    .personal .actions,.importPanel .status,.trackPage dl,.transfer,.quickFilter,.available,.discFilters button,.edition){
+  position:relative;
+  background:var(--panel-surface);
+  box-shadow:var(--panel-shadow);
+  border-color:transparent;
+  &::after{
+    content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;padding:1px;
+    background:linear-gradient(125deg,#fff 0%,#fff0 28% 66%,#ffffffb8 100%);
+    mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;
+    opacity:calc(.72 * var(--glass-reflection));transition:opacity var(--quick);
+  }
+  &:is(button:enabled):hover,&.search.active{
+    background-color:var(--glass-over);
+    &::after{opacity:var(--glass-reflection)}
+  }
+  &:is(.selected,[aria-pressed=true],[aria-selected=true]){
+    background:var(--control-glint),var(--accent-soft);color:var(--accent-ink);
+    border-color:color-mix(in srgb,var(--accent-ink) var(--selection-line,60%),transparent);
+  }
+  &:is(.albumFinder,.quickFilter):focus-within{border-color:var(--accent)}
+}
+
+:root[data-frost=on] .glassTile{
+  backdrop-filter:blur(var(--glass-blur)) saturate(115%);
+}
+
+:root[data-frost=on][data-heavy-frost] main :is(.sourcePicker,.artistCard.glassTile){backdrop-filter:none}
+
+:root[data-resizing] {
+  & :is(.glassTile,.glassPopup,.removeCopy){backdrop-filter:none}
+  & .libraryBar::before{backdrop-filter:none;background:var(--card)}
+  & :is(.glassTile,.transfer,.artBox,.trackCover)::after{content:none}
+  & :is(.artBox,.glassPanel,.sleeve,.vinyl,.hero){box-shadow:none}
+  & :is(.heroBg,.album img,.playlistCard img){animation-play-state:paused;transition:none}
+  & .shelf .album :is(strong,small){text-wrap:wrap}
+  & nav i{transition-duration:0s}
+}
+
+:root[data-glass=on][data-tone=milk] .find{
+  padding-inline:.95rem .55rem;border-radius:var(--round);border-color:transparent;
+  background:var(--glass-glint),var(--tint);box-shadow:var(--glass-edge);
+  &:focus-within{box-shadow:var(--glass-edge),inset 0 0 0 1px color-mix(in srgb,var(--accent) 42%,transparent)}
+}
+:root[data-glass=on][data-tone=dark] .find{
+  background:linear-gradient(0deg,rgb(255 255 255 / calc(.022 * var(--glass-shine))),transparent 65%);
+  &:focus-within{border-color:color-mix(in srgb,var(--accent-ink) 38%,transparent)}
+}
+
+:root[data-glass=on] :is(kbd,.count,.platform b,.tones,.modes:not(.settings .modes),
+    .glassPanel input[type=text],.transfer input[type=text],.services select,
+    .lyricsPage textarea,.lyricsPage form input){
+  background:var(--panel-surface);box-shadow:var(--glass-edge);
+}
+:root[data-glass=on] :is(.tones,.flowControls .modes) button[aria-pressed=true]{
+  background:var(--glass-glint),var(--glass-over);box-shadow:var(--glass-edge);
+}
+:root[data-glass=on] :is(.solid,.heroButtons .icon,.settingsTabs [aria-selected=true],
+    .lyricsPage .modes button[aria-pressed=true],.servicePlayer .options button,.catalogs button,.likesSources button,
+    .glassSettings .preview,.flowSurface .open,.flowSurface .slot,.flowSurface .readout,.flowSurface .audition,
+    [role=switch] i,.primaryLink,.icon:not(.toggle):enabled:hover,.caption button:hover,.queueLink[aria-current=page],
+    .flowButton.enabled,.flowLink .custom,.choices .symbol,.transfer .symbol,.accountPanel .mark,.artBox span,.error,.timeHint,
+    .glassPopup button:is(:hover,[aria-pressed=true]),.track:is(:hover,.current)){
+  background-image:var(--control-glint);
+}
+:root[data-glass=on][data-tone=dark]{
+  --selection-line:18%;
+  & .icon.toggle{background-image:var(--control-glint);box-shadow:0 0 0 4px #0002,0 0 0 5px #ffffff0b}
+  & .solid{
+    background:var(--control-glint),color-mix(in srgb,var(--accent) 20%,transparent);color:var(--custom-ink,#ffb69b);
+    box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent-ink) 10%,transparent);
+    &:enabled:hover{background:var(--control-glint),color-mix(in srgb,var(--accent) 32%,transparent);color:color-mix(in srgb,var(--accent-ink) 68%,white)}
+  }
+  & .search kbd{background:var(--control-glint),#0002;box-shadow:none;border-color:transparent}
+  & .glassTile.artistCard{--accent-ink:var(--custom-ink,#e49a7e)}
+  & .artistCard:hover{transform:none}
+}
+:root[data-glass=on] .edition[aria-selected=true] b{color:inherit}
+:root[data-glass=on] :is(.track:hover,.track.current){border-radius:var(--track-radius,12px)}
+:root[data-glass=on] :is(.artistCard .portrait,.artistCard .sleeve,.artBox,.thumb,.publication .art,.artwork)::after{
+  content:'';position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  box-shadow:inset 0 1px 1px #fffd,inset 0 0 0 1px #ffffff47,inset 0 -1px 1px #0005;
+  opacity:var(--glass-reflection);
+}
+
+:root[data-glass=on] :is(.serviceFrame,.lyricsPage .warning,.glassPopup,.removeCopy){background:var(--floating-surface)}
+:root[data-frost=on] :is(.glassPopup,.removeCopy){background:var(--glass-glint),rgb(var(--card-rgb) / calc(1 - var(--pane-clear)))}
+:root[data-glass=on][data-tone=dark] .glassPopup::before{display:block;opacity:var(--glass-reflection)}
+:root[data-glass=on][data-tone=dark] #app{--cover-surface:var(--glass-glint),linear-gradient(110deg,#0003,#0001 65%,#ffffff03)}
+:root[data-glass=on][data-tone=milk] #app{--cover-surface:var(--glass-glint),linear-gradient(110deg,#ffffff57,#ffffff12 75%)}
+:root[data-glass=on][data-tone=milk] #app:has(> .coverBackground.active) :is(.glassTile,.publication .summary,.count){
+  --muted:#55483f;--accent-ink:var(--custom-ink,#8c3518);
+}
+:root[data-glass=on][data-tone=dark] #app:has(> .coverBackground.active) :is(.glassTile,.publication .summary,.count){
+  --muted:#c2bdba;--accent-ink:var(--custom-ink,#f2a487);
+}

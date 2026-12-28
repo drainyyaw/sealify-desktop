@@ -1,0 +1,10 @@
+{
+  "classic": { "label": "Классика", "resource": 32530 },
+  "sakura":  { "label": "Сакура",   "resource": 32525 },
+  "pirate":  { "label": "Пират",    "resource": 32521 },
+  "rasta":   { "label": "Растаман", "resource": 32529 },
+  "sleepy":  { "label": "Соня",     "resource": 32532 },
+  "crown":   { "label": "Корона",   "resource": 32537 },
+  "devil":   { "label": "Дьявол",   "resource": 32538 },
+  "jester":  { "label": "Шут",      "resource": 32539 }
+}

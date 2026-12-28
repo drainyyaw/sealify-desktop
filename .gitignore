@@ -1,0 +1,14 @@
+/target/
+/.tools/
+/.cargo/config.toml
+/App/node_modules/
+/App/dist/
+/App/tests/
+/App/src-tauri/gen/
+/App/scripts/lyrics-sync/__pycache__/
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db

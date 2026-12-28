@@ -1,0 +1,73 @@
+:root[data-tone=dark]{
+  color-scheme:dark;--text:#f4f3f1;--muted:#b6b5b3;--rule:#ffffff1c;--tint:#ffffff0e;
+  --window-rgb:18 18 18;--card-rgb:32 32 32;--shade-rgb:43 43 43;
+  --window-clear:calc(var(--glass-clear) * .13);--accent-ink:#f58c6c;--success:#81d5b4;
+  --panel-surface:rgb(var(--card-rgb) / calc(1 - var(--glass-clear) * .18));
+  --rim:rgb(255 255 255 / calc(.06 + .06 * var(--glass-shine)));
+  --panel-shadow:0 2px 6px #0002;--wave-rest:#686868;--track-rest:#505050;
+  color:var(--text);accent-color:var(--accent)
+}
+:root[data-tone=dark] #app{background:rgb(var(--window-rgb) / calc(1 - var(--window-clear)))}
+:root[data-tone=dark] #app::after{box-shadow:inset 0 0 0 1px #fff3}
+:root[data-tone=dark] :is(.appear,footer,.settingsPanel,.artistResults,.publication .summary,.library .panel,.track,.trackPage .cover img,.artistBanner .avatar img){transition-property:translate,transform}
+:root[data-tone=dark] :is(.shelf,.releases,.choices,.artistCards)>button{transition-property:translate,transform,background-color}
+:root[data-tone=dark] .fadingArt{display:none}
+:root[data-tone=dark] :is(.glassPopup,.removeCopy){background:rgb(var(--card-rgb) / calc(1 - var(--pane-clear)));box-shadow:0 12px 36px #0007}
+:root[data-tone=dark] .glassPopup::before{display:none}
+:root[data-tone=dark] dialog::backdrop{background:#0009}
+:root[data-tone=dark] .brand img{border-radius:24%;box-shadow:0 0 0 1px #fff2}
+:root[data-tone=dark] .caption button{color:var(--muted)}
+:root[data-tone=dark] .caption button:not(.close):hover{background:var(--tint);color:var(--text)}
+:root[data-tone=dark] .search{background:var(--card);border-color:var(--rule)}
+:root[data-tone=dark] .search:is(:hover,.active){background:#303030}
+:root[data-tone=dark] kbd{background:#151515;color:var(--muted)}
+:root[data-tone=dark] input::placeholder{color:#999}
+:root[data-tone=dark] input::selection{color:white;background:#93452e}
+:root[data-tone=dark] [role=switch]:not([aria-checked=true]) i{background:var(--track-rest);box-shadow:none}
+:root[data-tone=dark] :is(.settingRange,.volume){--rest:var(--track-rest);--knob-shadow:0 1px 4px #0007}
+:root[data-tone=dark] .settingRange::-webkit-slider-runnable-track{box-shadow:none}
+:root[data-tone=dark] .settingRange::after{background:var(--text);border:0}
+:root[data-tone=dark] .solid{background:#f3eee8;color:#211f1d;box-shadow:none}
+:root[data-tone=dark] .solid:enabled:hover{background:var(--accent-light);color:#181614}
+:root[data-tone=dark] .heroButtons .icon{color:var(--text);background:#303030;border-color:var(--rule)}
+:root[data-tone=dark] .heroButtons .icon:hover{background:#3b3b3b;color:var(--accent-ink)}
+:root[data-tone=dark] :is(.queued,.prepared){color:var(--success)}
+:root[data-tone=dark] .thumb{background:#303030;color:var(--muted)}
+:root[data-tone=dark] footer{background:#1b1b1b}
+:root[data-tone=dark] .icon.toggle{background:var(--accent);color:var(--on-accent,white);box-shadow:0 0 0 4px #151515,0 0 0 5px #464646}
+:root[data-tone=dark] .wave .guide{background:#ffffffa8}
+:root[data-tone=dark] :is(.timeHint,.error){background:#333;color:var(--text);box-shadow:0 4px 14px #0005,inset 0 0 0 1px var(--rule)}
+:root[data-tone=dark] .settingsTabs [role=tab][aria-selected=true],
+:root[data-tone=dark] .editions .edition[aria-selected=true]{background:var(--accent-soft);color:var(--accent-ink);box-shadow:inset 0 0 0 1px var(--accent-soft);border-color:transparent}
+
+:root[data-tone=dark] :is(.hero,.artistHero,.recording,.mixHero){background:var(--card);color:var(--text);box-shadow:0 0 0 1px var(--rule)}
+:root[data-tone=dark] #app{--cover-surface:linear-gradient(110deg,#0004,#0001 65%,#ffffff06)}
+:root[data-tone=dark] #app:has(> .coverBackground.active) .settingsPanel .glassPanel:not([popover]){--accent-ink:var(--custom-ink,#ffa888);--muted:#d0ccc9}
+:root[data-tone=dark] #app:has(> .coverBackground.active) .equalizer .plot{background-color:#0003}
+:root[data-tone=dark] #app:has(> .coverBackground.active) :is(.albumHero,.recording,.mixHero,footer){--muted:#d0ccc9}
+:root[data-tone=dark] #app:has(> .coverBackground.active) footer{--wave-rest:#ffffff69;--track-rest:#ffffff45}
+:root[data-tone=dark] #app:has(> .coverBackground.active) .hero .icon{background:#ffffff12}
+:root[data-tone=dark] #app:has(> .coverBackground.active) .hero .icon:hover{background:#ffffff20}
+:root[data-tone=dark] .artistBanner .backdrop.ready{opacity:.58}
+:root[data-tone=dark] .artistBanner .avatar::before{opacity:.78}
+:root[data-tone=dark] .mixHero .wash{opacity:.2}
+:root[data-tone=dark] .grooves,:root[data-tone=dark] .recording::before{opacity:.55}
+:root[data-tone=dark] .hero .lyric{color:var(--text);max-width:45%}
+:root[data-tone=dark] .hero .eyebrow{max-width:45%;letter-spacing:.075em}
+:root[data-tone=dark] .hero .eyebrow>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:root[data-tone=dark] :is(.hero,.albumHero,.recording) .eyebrow{color:var(--accent-ink)}
+:root[data-tone=dark] :is(.albumHero .heroCopy,.quickFilter input,.empty h2){color:var(--text)}
+:root[data-tone=dark] :is(.albumHero .heroCopy p,.recording .artistName,.mixHero p,.creditRow,.importPanel small,.importPanel .note,.publication .info p){color:var(--muted)}
+:root[data-tone=dark] .profileTabs button:is(:hover,[aria-pressed=true]){color:var(--text)}
+:root[data-tone=dark] .library .filter[aria-pressed=true]{color:var(--success);background:#83dabb12}
+:root[data-tone=dark] .choices button{--ink:var(--accent-ink);background:var(--card);border-color:var(--rule);box-shadow:var(--panel-shadow)}
+:root[data-tone=dark] .choices .folder{--ink:var(--success)}
+:root[data-tone=dark] .choices .zip{--ink:#c5aedf}
+:root[data-tone=dark] .choices .symbol,:root[data-tone=dark] .publication .art{background:#0003}
+:root[data-tone=dark] .artistCard,:root[data-tone=dark] .publication[data-provider] .summary{background:var(--card);box-shadow:inset 0 0 0 1px var(--rule)}
+:root[data-tone=dark] .artistCard:hover{background:#2a2a2a}
+:root[data-tone=dark] .artistCard .portrait{background:#393939;color:var(--text)}
+:root[data-tone=dark] .artistCard>svg,:root[data-tone=dark] .publication .art svg{color:var(--accent-ink)}
+@media(max-width:900px){
+  :root[data-tone=dark] .hero :is(.lyric,.eyebrow){max-width:53%}
+}

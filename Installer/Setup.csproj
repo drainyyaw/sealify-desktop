@@ -1,0 +1,38 @@
+<Project ToolsVersion="4.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>SealifySetup</AssemblyName>
+    <RootNamespace>Sealify</RootNamespace>
+    <TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <ApplicationIcon>..\App\src-tauri\icons\icon.ico</ApplicationIcon>
+    <ApplicationManifest>Setup.manifest</ApplicationManifest>
+    <Optimize>true</Optimize>
+    <OutputPath>..\target\release\</OutputPath>
+    <BaseIntermediateOutputPath>..\target\setup\obj\</BaseIntermediateOutputPath>
+    <IntermediateOutputPath>$(BaseIntermediateOutputPath)$(Configuration)\</IntermediateOutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Page Include="Setup.xaml" />
+    <Compile Include="Setup.cs" />
+    <Compile Include="Package.cs" />
+    <Compile Include="LyricsPackage.cs" />
+    <Compile Include="..\target\setup\Version.cs" />
+    <Resource Include="..\target\setup\Artwork.png"><Link>Artwork.png</Link></Resource>
+    <Resource Include="..\target\setup\Vinyl.png"><Link>Vinyl.png</Link></Resource>
+    <Resource Include="Art\Welcome.jpg;Art\Options.jpg;Art\Installing.jpg;Art\Complete.jpg;Art\Failed.jpg" />
+    <EmbeddedResource Include="..\target\setup\Package.exe"><LogicalName>Package.exe</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="..\target\setup\LyricsSync.zip"><LogicalName>LyricsSync.zip</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="..\.tools\MicrosoftEdgeWebview2Setup.exe"><LogicalName>MicrosoftEdgeWebview2Setup.exe</LogicalName></EmbeddedResource>
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>

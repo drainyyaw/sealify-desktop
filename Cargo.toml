@@ -1,0 +1,15 @@
+[workspace]
+members = ["App/src-tauri", "Crates/SealifyCore", "Crates/SoundCloudDl", "Crates/YandexMusicDl", "Crates/YoutubeDl", "Crates/DeezerDl", "Crates/VkMusic"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+version = "0.12.10"
+publish = false
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true

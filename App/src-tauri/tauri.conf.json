@@ -1,0 +1,32 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Sealify",
+  "identifier": "app.sealify.desktop",
+  "build": {
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [{
+      "title": "Sealify",
+      "decorations": false,
+      "transparent": true,
+      "noRedirectionBitmap": true,
+      "shadow": false,
+      "resizable": true,
+      "width": 1160,
+      "height": 780,
+      "minWidth": 700,
+      "minHeight": 540,
+      "center": true,
+      "theme": "Light"
+    }],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://soundcloud.com/oembed https://wave.sndcdn.com; frame-src https://w.soundcloud.com/player/ https://vk.ru/widget_playlist.php https://music.yandex.ru/iframe/ https://www.youtube.com/embed/ https://widget.deezer.com/widget/dark/ https://audiomack.com/embed/ https://open.spotify.com/embed/ https://embed.music.apple.com; img-src 'self' data: https://i.scdn.co/image/ https://*.sndcdn.com https://img.hearthis.at https://archive.org/services/img/ https://*.archive.org https://i.audiomack.com https://cdn-images.dzcdn.net/images/cover/ https://usercontent.jamendo.com https://*.mzstatic.com https://avatars.yandex.net/get-music-content/ https://yt3.googleusercontent.com https://i.ytimg.com/vi/; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'"
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": ["icons/icon.ico", "icons/icon.png"]
+  }
+}

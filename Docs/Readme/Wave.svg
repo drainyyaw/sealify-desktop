@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="208" height="24" viewBox="0 0 208 24">
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      path { transform-origin: center; animation: beat 1.45s ease-in-out infinite alternate }
+      path:nth-child(2) { animation-delay: -.43s; animation-duration: .77s }
+      path:nth-child(3) { animation-delay: -.87s; animation-duration: 1.13s }
+      path:nth-child(4) { animation-delay: -.3s; animation-duration: .96s }
+    }
+    @keyframes beat { 0% { transform: scaleY(.34) } 42% { transform: scaleY(.93) } 69% { transform: scaleY(.52) } 100% { transform: scaleY(1) } }
+  </style>
+  <g fill="none" stroke="#e67850" stroke-width="2.6" stroke-linecap="round">
+    <path d="M4 11v2M24 9v6M44 6v12M64 10v4M84 4v16M104 2v20M124 6v12M144 10v4M164 5v14M184 8v8M204 11v2"/>
+    <path d="M9 10v4M29 7v10M49 9v6M69 8v8M89 6v12M109 7v10M129 4v16M149 9v6M169 8v8M189 10v4"/>
+    <path d="M14 10v4M34 4v16M54 8v8M74 6v12M94 9v6M114 4v16M134 6v12M154 5v14M174 6v12M194 9v6"/>
+    <path d="M19 9v6M39 6v12M59 10v4M79 7v10M99 4v16M119 8v8M139 7v10M159 7v10M179 8v8M199 10v4"/>
+  </g>
+</svg>
