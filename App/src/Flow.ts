@@ -24,10 +24,10 @@ function parts({stemOut,stemIn}:Parts):Parts {
   return {...(isolated(stemOut) && {stemOut}),...(isolated(stemIn) && {stemIn})};
 }
 export type Recipe = Timing & Parts & {effect:Effect; intensity:number; curve:keyof typeof curves; trimMs:number; cueMs:number};
-export type Options = Recipe & {enabled:boolean; manual:boolean; preserveAlbum:boolean; silence:boolean; matchLevel:boolean; sync:boolean};
+export type Options = Recipe & {enabled:boolean; manual:boolean; preserveAlbum:boolean; silence:boolean; matchLevel:boolean; sync:boolean;preservePitch:boolean;tempoLimit:number};
 export type Pair = Recipe & {from:string;to:string;label:string};
 export type FlowState = {options:Options;pairs:Pair[]};
-export const defaults:Options = {enabled:false,manual:true,preserveAlbum:true,silence:true,matchLevel:true,sync:true,
+export const defaults:Options = {enabled:false,manual:true,preserveAlbum:true,silence:true,matchLevel:true,sync:true,preservePitch:true,tempoLimit:8,
   effect:'auto',durationMs:6000,intensity:75,curve:'power',trimMs:0,cueMs:0};
 export const seconds=(ms:number)=>`${(ms/1000).toLocaleString('ru-RU',{maximumFractionDigits:2})} с`;
 export const incomingMs=(r:Timing)=>r.fadeInMs ?? r.durationMs;
@@ -57,9 +57,10 @@ export function readFlow(json:string|null):FlowState {
     if (valid(options)) {
       Object.assign(state.options,recipe(options),{trimMs:0,cueMs:0});
       delete state.options.fadeInMs;
-      for (const key of ['enabled','manual','preserveAlbum','silence','matchLevel','sync'] as const) {
+      for (const key of ['enabled','manual','preserveAlbum','silence','matchLevel','sync','preservePitch'] as const) {
         if (typeof options[key]==='boolean') state.options[key]=options[key];
       }
+      if (Number.isInteger(options.tempoLimit) && options.tempoLimit>=1 && options.tempoLimit<=8) state.options.tempoLimit=options.tempoLimit;
     }
     if (Array.isArray(pairs)) state.pairs=pairs.filter(p=>valid(p) && typeof p.from==='string' && typeof p.to==='string' &&
       p.from!==p.to && typeof p.label==='string').slice(0,128).map((p:Pair)=>({from:p.from,to:p.to,label:p.label,...recipe(p)}));
@@ -82,7 +83,7 @@ export function recipeFor(state:FlowState, a:Track, b:Track, manual=false) {
 export type ClipData={token:number; levels:number[];durationMs?:number;offsetMs:number};
 export type StemLevels={vocals:number[];instrumental:number[]};
 export type Analysis=ClipData & {period:number;phase:number;first:number;last:number;energy:number;split?:StemLevels};
-export type Transition=Timing & Parts & {effect:Exclude<Effect,'auto'>;curve:Recipe['curve'];intensity:number;rate:number;balance:number;clipOut?:number;clipIn?:number};
+export type Transition=Timing & Parts & {effect:Exclude<Effect,'auto'>;curve:Recipe['curve'];intensity:number;rate:number;balance:number;clipOut?:number;clipIn?:number;preservePitch?:boolean;beatStart?:number};
 export type Plan={start:number;cue:number;transition:Transition};
 
 export function analyse(clip:ClipData):Analysis {
@@ -124,7 +125,7 @@ export function planFlow(a:Track,b:Track,r:Recipe,o:Options,left?:Analysis,right
   if (duration<150) return;
   const fades=r.fadeInMs===undefined ? {} : {fadeInMs:Math.min(r.fadeInMs,room)};
   const ratio=left?.period && right?.period ? left.period/right.period : 0;
-  const beats=ratio>=0.92 && ratio<=1.08;
+  const beats=ratio>=1-o.tempoLimit/100 && ratio<=1+o.tempoLimit/100;
   let effect=r.effect;
   if (effect==='auto') {
     if (beats && o.sync && !manual) effect='beat';
@@ -144,5 +145,9 @@ export function planFlow(a:Track,b:Track,r:Recipe,o:Options,left?:Analysis,right
   if (!manual && cut<duration) return;
   const balance=o.matchLevel && left?.energy && right?.energy ? Math.min(.5,Math.max(-.5,(right.energy-left.energy)/(right.energy+left.energy))) : 0;
   const tracks={...parts(r),...(isolated(r.stemOut) && left?.split && {clipOut:left.token}),...(isolated(r.stemIn) && right?.split && {clipIn:right.token})};
-  return {start:Math.max(0,cut-duration),cue,transition:{effect,durationMs:duration,...fades,...tracks,curve:r.curve,intensity:r.intensity,rate,balance}};
+  const start=Math.max(0,cut-duration);
+  const lock=effect==='beat' && rate!==1 && o.preservePitch && left;
+  if(lock && start<lock.offsetMs){effect='crossfade';rate=1;}
+  const beat=lock && effect==='beat' ? {preservePitch:true,beatStart:start-lock.offsetMs,clipOut:lock.token} : {};
+  return {start,cue,transition:{effect,durationMs:duration,...fades,...tracks,...beat,curve:r.curve,intensity:r.intensity,rate,balance}};
 }

@@ -7,18 +7,24 @@
   import TrackTitle from './TrackTitle.svelte';
   import { artistLabel } from './UploadCredit';
   import PlatformLogo from './PlatformLogo.svelte';
+  import AlbumPlaylistButton from './AlbumPlaylistButton.svelte';
+  import { albumRef } from './AlbumRef';
+  import type { Session } from './Session.svelte';
 
-  let {items,openAlbum}:{items:AlbumCard[];openAlbum:(card:AlbumCard)=>void}=$props();
+  let {items,openAlbum,player}:{items:AlbumCard[];openAlbum:(card:AlbumCard)=>void;player:Session}=$props();
 </script>
 
 <div class="albumResults">
   {#each items as card (card.page)}
     {const meta=$derived([services[card.provider],card.date?.slice(0,4),card.count && trackCount(card.count)].filter(Boolean).join(' · '))}
-    <button class="artistCard glassTile" data-album={card.page} aria-label={`Открыть альбом: ${card.artist} — ${card.title} · ${services[card.provider]}`}
-      title={`${card.artist} — ${card.title} · ${meta}`} onclick={()=>openAlbum(card)}>
-      <span class="sleeve"><Disc />{#if card.artwork}<img alt="" loading="lazy" referrerpolicy="no-referrer" {...coverImage(card.artwork,'card')} />{/if}</span>
-      <span class="text"><TrackTitle item={card} /><small>{artistLabel(card.artist)}</small><small><PlatformLogo source={card.provider} /> {meta}</small></span>
-    </button>
+    <div class="albumResult">
+      <button class="artistCard glassTile" data-album={card.page} aria-label={`Открыть альбом: ${card.artist} — ${card.title} · ${services[card.provider]}`}
+        title={`${card.artist} — ${card.title} · ${meta}`} onclick={()=>openAlbum(card)}>
+        <span class="sleeve"><Disc />{#if card.artwork}<img alt="" loading="lazy" referrerpolicy="no-referrer" {...coverImage(card.artwork,'card')} />{/if}</span>
+        <span class="text"><TrackTitle item={card} /><small>{artistLabel(card.artist)}</small><small><PlatformLogo source={card.provider} /> {meta}</small></span>
+      </button>
+      <AlbumPlaylistButton {player} item={albumRef(card)} />
+    </div>
   {/each}
 </div>
 

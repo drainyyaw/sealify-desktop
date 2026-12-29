@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { analyse, clipLength, isolated, needsStems, planFlow, readFlow, recipe, recipeFor,
-  type Analysis, type ClipData, type FlowState, type Options, type Pair, type Recipe, type StemLevels } from './Flow';
+  type Analysis, type ClipData, type FlowState, type Options, type Pair, type Recipe, type StemLevels, type Transition } from './Flow';
 import type { Session, Song } from './Session.svelte';
 import type { TrackInfo } from './TrackInfo';
 
@@ -58,7 +58,9 @@ export class FlowStore {
     await this.update({enabled:true},[pair,...others]);
     if (!this.error && data) {
       this.preparing?.abort();
-      this.prepared={key:this.key(a,b,r),data};
+      const key=this.key(a,b,r);
+      this.prepared={key,data};
+      void this.prepareBeatForPair(a,b,r,data,key);
     }
     return !this.error;
   }
@@ -130,7 +132,23 @@ export class FlowStore {
     } finally {signal.removeEventListener('abort',cancel);}
   }
 
-  private key(a:TrackInfo,b:TrackInfo,r:Recipe) {return JSON.stringify([a.id,b.id,a.durationMs,r.trimMs,r.cueMs,isolated(r.stemOut),isolated(r.stemIn)]);}
+  private key(a:TrackInfo,b:TrackInfo,r:Recipe) {
+    const {sync,preservePitch,tempoLimit,silence}=this.options;
+    return JSON.stringify([a.id,b.id,a.durationMs,b.durationMs,r.trimMs,r.cueMs,r.durationMs,r.effect,r.stemOut,r.stemIn,sync,preservePitch,tempoLimit,silence]);
+  }
+
+  async prepareBeat(plan:Transition) {
+    if (plan.preservePitch) await invoke('flow_beat',{token:plan.clipOut,plan});
+  }
+
+  private async prepareBeatForPair(a:TrackInfo,b:TrackInfo,r:Recipe,data:PairAnalysis,key:string) {
+    const plan=planFlow(a,b,r,this.options,data.left,data.right);
+    if (!plan?.transition.preservePitch) return;
+    try {await this.prepareBeat(plan.transition);}
+    catch {
+      if (this.prepared?.key===key) this.error='Не удалось подстроить темп. Треки будут сведены плавно.';
+    }
+  }
 
   prepare(player:Session,a:Song,b:Song) {
     const r=recipeFor(this.state,a,b);
@@ -148,7 +166,10 @@ export class FlowStore {
         isolated(r.stemOut) ? this.split(data.left,signal) : data.left,
         isolated(r.stemIn) ? this.split(data.right,signal) : data.right,
       ]);
-      if (!signal.aborted && this.prepared?.key===key) this.prepared={key,data:{left,right}};
+      if (!signal.aborted && this.prepared?.key===key) {
+        this.prepared={key,data:{left,right}};
+        await this.prepareBeatForPair(a,b,r,{left,right},key);
+      }
     }).catch(()=>{
       if (!controller.signal.aborted && needsStems(r) && this.prepared?.key===key) {
         this.error='Не удалось разделить дорожки. Для этой пары будет использовано обычное сведение.';

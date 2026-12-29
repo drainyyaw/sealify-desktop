@@ -1,14 +1,14 @@
 use std::path::Path;
 
 use futures_util::StreamExt;
-use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, USER_AGENT};
+use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue, USER_AGENT};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 
+use crate::StreamUrl;
 use crate::error::{Error, Result};
 use crate::model::{DownloadInfoEntry, Resource, TrackInfo};
-use crate::StreamUrl;
 
 const API: &str = "https://api.music.yandex.net";
 const USER_AGENT_STR: &str = "Yandex-Music-API/4.1.0 (Windows NT 10.0; Win64; x64)";
@@ -45,10 +45,10 @@ impl YandexMusic {
 
     fn auth_headers(&self) -> HeaderMap {
         let mut headers = HeaderMap::new();
-        if let Some(t) = &self.token {
-            if let Ok(v) = HeaderValue::from_str(&format!("OAuth {t}")) {
-                headers.insert(AUTHORIZATION, v);
-            }
+        if let Some(t) = &self.token
+            && let Ok(v) = HeaderValue::from_str(&format!("OAuth {t}"))
+        {
+            headers.insert(AUTHORIZATION, v);
         }
         headers
     }
@@ -85,7 +85,12 @@ impl YandexMusic {
     }
 
     async fn get_json<T: DeserializeOwned>(&self, url: &str) -> Result<T> {
-        let resp = self.http.get(url).headers(self.auth_headers()).send().await?;
+        let resp = self
+            .http
+            .get(url)
+            .headers(self.auth_headers())
+            .send()
+            .await?;
         let status = resp.status();
         let body = resp.text().await?;
         if !status.is_success() {
@@ -124,17 +129,20 @@ impl YandexMusic {
             let title = v.get("title").and_then(|t| t.as_str())?.to_string();
             Some(crate::model::AlbumRef { id, title })
         };
-        if let Some(best) = value.pointer("/result/best/result") {
-            if let Some(a) = push(best) {
-                out.push(a);
-            }
+        if let Some(best) = value.pointer("/result/best/result")
+            && let Some(a) = push(best)
+        {
+            out.push(a);
         }
-        if let Some(list) = value.pointer("/result/albums/results").and_then(|r| r.as_array()) {
+        if let Some(list) = value
+            .pointer("/result/albums/results")
+            .and_then(|r| r.as_array())
+        {
             for v in list {
-                if let Some(a) = push(v) {
-                    if !out.iter().any(|x| x.id == a.id) {
-                        out.push(a);
-                    }
+                if let Some(a) = push(v)
+                    && !out.iter().any(|x| x.id == a.id)
+                {
+                    out.push(a);
                 }
             }
         }
@@ -176,10 +184,10 @@ impl YandexMusic {
         let mut tracks = Vec::new();
         for vol in volumes {
             for t in vol.as_array().into_iter().flatten() {
-                if let Ok(track) = serde_json::from_value::<TrackInfo>(t.clone()) {
-                    if !track.id.is_empty() {
-                        tracks.push(track);
-                    }
+                if let Ok(track) = serde_json::from_value::<TrackInfo>(t.clone())
+                    && !track.id.is_empty()
+                {
+                    tracks.push(track);
                 }
             }
         }
@@ -221,7 +229,8 @@ impl YandexMusic {
             .or_else(|| Self::best_entry(entries))
     }
 
-    async fn signed_url(&self, entry: &DownloadInfoEntry) -> Result<String> {        if entry.direct && !entry.url.is_empty() {
+    async fn signed_url(&self, entry: &DownloadInfoEntry) -> Result<String> {
+        if entry.direct && !entry.url.is_empty() {
             return Ok(entry.url.clone());
         }
         if entry.download_info_url.is_empty() {
@@ -377,7 +386,7 @@ pub fn parse_album_url(input: &str) -> Option<u64> {
         if let Some(idx) = input.find(marker) {
             let rest = &input[idx + marker.len()..];
             if rest.contains("/track/") {
-                continue;
+                continue; // it's a track URL
             }
             let id: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
             if let Ok(id) = id.parse() {
@@ -428,8 +437,14 @@ mod tests {
 
     #[test]
     fn parses_album_url() {
-        assert_eq!(parse_album_url("https://music.yandex.ru/album/123"), Some(123));
-        assert_eq!(parse_album_url("https://music.yandex.ru/album/123/track/456"), None);
+        assert_eq!(
+            parse_album_url("https://music.yandex.ru/album/123"),
+            Some(123)
+        );
+        assert_eq!(
+            parse_album_url("https://music.yandex.ru/album/123/track/456"),
+            None
+        );
     }
 
     #[test]

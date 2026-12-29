@@ -114,6 +114,7 @@ namespace Sealify
                     foreach (int i in published) File.Delete(files[i]);
                     foreach (int i in previous) File.Move(Path.Combine(temp, "old" + i), files[i]);
                 }
+                // Never recursively delete LyricsSync: it can contain the user's own files.
                 if (committed ? !enabled : !owned)
                 {
                     directories.Sort((a, b) => b.Length.CompareTo(a.Length));

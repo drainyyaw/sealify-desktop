@@ -1,3 +1,4 @@
+"""In-memory Spleeter 2stems fallback for vocals obscured by the backing track."""
 import hashlib
 
 import numpy as np
@@ -50,6 +51,7 @@ def isolate(samples, rate, folder, config):
 
 
 def flow_vocals(stream, output, folder):
+    """One stereo flow clip, f32le at 24 kHz, in and out through private pipes."""
     limit = 18 * 24000 * 2 * 4
     raw = stream.read(limit + 1)
     if not 0 < len(raw) <= limit or len(raw) % 8:

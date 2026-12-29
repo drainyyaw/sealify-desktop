@@ -1,3 +1,17 @@
+//! # Example
+//!
+//! ```no_run
+//! use youtube_dl::Youtube;
+//!
+//! # async fn run() -> Result<(), youtube_dl::Error> {
+//! let yt = Youtube::new();
+//! let info = yt.resolve("https://www.youtube.com/watch?v=BnPSlU0EimI").await?;
+//! let audio = yt.download_audio(&info, None).await?;
+//! println!("{} bytes of {}", audio.bytes.len(), audio.container);
+//! # Ok(())
+//! # }
+//! ```
+
 pub mod error;
 mod winhttp;
 
@@ -44,7 +58,9 @@ const CHUNK: u64 = 1024 * 1024;
 fn parse_search_hits(data: &Value) -> Vec<SearchHit> {
     let mut hits = Vec::new();
     let sections = data
-        .pointer("/contents/twoColumnSearchResultsRenderer/primaryContents/sectionListRenderer/contents")
+        .pointer(
+            "/contents/twoColumnSearchResultsRenderer/primaryContents/sectionListRenderer/contents",
+        )
         .or_else(|| data.pointer("/contents/sectionListRenderer/contents"))
         .and_then(Value::as_array);
     for section in sections.into_iter().flatten() {
@@ -56,7 +72,9 @@ fn parse_search_hits(data: &Value) -> Vec<SearchHit> {
                 .get("videoRenderer")
                 .or_else(|| item.get("compactVideoRenderer"));
             let Some(v) = v else { continue };
-            let Some(id) = v["videoId"].as_str() else { continue };
+            let Some(id) = v["videoId"].as_str() else {
+                continue;
+            };
             let title = v
                 .pointer("/title/runs/0/text")
                 .and_then(Value::as_str)
@@ -73,13 +91,10 @@ fn parse_search_hits(data: &Value) -> Vec<SearchHit> {
             .unwrap_or_default()
             .trim()
             .to_owned();
-            let duration_s = [
-                "/lengthText/simpleText",
-                "/lengthText/runs/0/text",
-            ]
-            .iter()
-            .find_map(|p| v.pointer(p).and_then(Value::as_str))
-            .and_then(parse_duration);
+            let duration_s = ["/lengthText/simpleText", "/lengthText/runs/0/text"]
+                .iter()
+                .find_map(|p| v.pointer(p).and_then(Value::as_str))
+                .and_then(parse_duration);
             if title.is_empty() {
                 continue;
             }
@@ -135,15 +150,14 @@ pub fn video_id(url: &str) -> Option<String> {
             path
         }
         "www.youtube.com" | "music.youtube.com" | "m.youtube.com" => {
-            let (path, query) = page.path_query.split_once('?').unwrap_or((page.path_query, ""));
+            let (path, query) = page
+                .path_query
+                .split_once('?')
+                .unwrap_or((page.path_query, ""));
             if path == "/watch" {
-                query
-                    .split('&')
-                    .find_map(|pair| pair.strip_prefix("v="))?
-            } else if let Some(short) = path.strip_prefix("/shorts/") {
-                short
+                query.split('&').find_map(|pair| pair.strip_prefix("v="))?
             } else {
-                return None;
+                path.strip_prefix("/shorts/")?
             }
         }
         _ => return None,
@@ -239,12 +253,23 @@ impl Youtube {
         if status != "OK" {
             return Err(Error::Playability {
                 status: status.to_owned(),
-                reason: playability["reason"].as_str().unwrap_or_default().to_owned(),
+                reason: playability["reason"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
             });
         }
         let details = &data["videoDetails"];
-        let title = details["title"].as_str().unwrap_or_default().trim().to_owned();
-        let author = details["author"].as_str().unwrap_or_default().trim().to_owned();
+        let title = details["title"]
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .to_owned();
+        let author = details["author"]
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .to_owned();
         if title.is_empty() || author.is_empty() {
             return Err(Error::Other("YouTube не вернул название видео.".into()));
         }
@@ -289,7 +314,7 @@ impl Youtube {
                 Error::NoAudio(id.to_owned())
             });
         }
-        formats.sort_by(|a, b| b.bitrate.cmp(&a.bitrate));
+        formats.sort_by_key(|format| std::cmp::Reverse(format.bitrate));
         Ok(VideoInfo {
             id: id.to_owned(),
             title,
@@ -322,7 +347,11 @@ impl Youtube {
         }
     }
 
-    fn download_formats(&self, info: &VideoInfo, progress: Option<&ProgressFn>) -> Result<AudioData> {
+    fn download_formats(
+        &self,
+        info: &VideoInfo,
+        progress: Option<&ProgressFn>,
+    ) -> Result<AudioData> {
         let mut last = Error::NoAudio(info.id.clone());
         for format in &info.formats {
             match self.fetch(format, progress) {
@@ -357,12 +386,14 @@ impl Youtube {
             let mut wait = 2;
             for _ in 0..4 {
                 let range = format!("Range: bytes={start}-{end}");
-                match winhttp::Connection::open(page.host).and_then(|c| c.request("GET", page.path_query, Some(&range), &[])) {
+                match winhttp::Connection::open(page.host)
+                    .and_then(|c| c.request("GET", page.path_query, Some(&range), &[]))
+                {
                     Ok((status, data)) if status == 206 || status == 200 => {
                         chunk = Some(data);
                         break;
                     }
-                    Ok((status, _)) if status == 403 => {
+                    Ok((403, _)) => {
                         std::thread::sleep(std::time::Duration::from_secs(wait));
                         wait *= 3;
                     }
@@ -383,7 +414,11 @@ impl Youtube {
             if let (Some(report), Some(total)) = (progress, format.content_length) {
                 report(((bytes.len() as u64 * 100) / total.max(1)).min(99) as u8);
             }
-            if (chunk.len() as u64) < CHUNK || format.content_length.is_some_and(|t| bytes.len() as u64 >= t) {
+            if (chunk.len() as u64) < CHUNK
+                || format
+                    .content_length
+                    .is_some_and(|t| bytes.len() as u64 >= t)
+            {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(300));
@@ -400,6 +435,12 @@ impl Youtube {
             report(100);
         }
         Ok(bytes)
+    }
+}
+
+impl Default for Youtube {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -453,7 +494,10 @@ mod tests {
     fn video_id_accepts_only_plain_watch_links() {
         for (page, id) in [
             ("https://www.youtube.com/watch?v=BnPSlU0EimI", "BnPSlU0EimI"),
-            ("https://music.youtube.com/watch?v=BnPSlU0EimI&si=x", "BnPSlU0EimI"),
+            (
+                "https://music.youtube.com/watch?v=BnPSlU0EimI&si=x",
+                "BnPSlU0EimI",
+            ),
             ("https://youtu.be/BnPSlU0EimI?t=2", "BnPSlU0EimI"),
             ("https://www.youtube.com/shorts/BnPSlU0EimI", "BnPSlU0EimI"),
         ] {
@@ -516,7 +560,11 @@ mod tests {
                     info.duration_ms
                 );
                 let audio = yt.download_audio(&info, None).await?;
-                assert!(audio.bytes.len() > 100_000, "too small: {}", audio.bytes.len());
+                assert!(
+                    audio.bytes.len() > 100_000,
+                    "too small: {}",
+                    audio.bytes.len()
+                );
                 assert_eq!(&audio.bytes[4..8], b"ftyp");
                 let dir = tempfile::tempdir()?;
                 let file = dir.path().join("audio.m4a");

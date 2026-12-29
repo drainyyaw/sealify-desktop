@@ -169,12 +169,8 @@
           </Border>
           <CheckBox x:Name="Desktop" Style="{StaticResource Option}" TabIndex="1" IsChecked="True" Margin="1,14,0,0"
                     Content="Создать ярлык на рабочем столе" />
-          <CheckBox x:Name="BuiltinPlaylists" Style="{StaticResource Option}" TabIndex="2" IsChecked="True" Margin="1,10,0,0"
-                    Content="Загружать готовые плейлисты" AutomationProperties.HelpText="Подборки Sealify. Аудиофайлы не скачиваются." />
-          <TextBlock x:Name="PlaylistsHint" Margin="30,1,0,0" FontSize="12" Foreground="{StaticResource Muted}"
-                     Text="Подборки Sealify без скачивания аудиофайлов" />
-          <DockPanel Margin="1,10,1,0">
-            <CheckBox x:Name="LyricsSync" Style="{StaticResource Option}" TabIndex="3" IsChecked="True"
+          <DockPanel Margin="1,14,1,0">
+            <CheckBox x:Name="LyricsSync" Style="{StaticResource Option}" TabIndex="2" IsChecked="True"
                       Content="Установить LyricsSync" AutomationProperties.HelpText="Синхронизация текста и отделение вокала на компьютере" />
             <TextBlock x:Name="LyricsSize" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource Muted}" />
           </DockPanel>

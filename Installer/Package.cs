@@ -21,12 +21,6 @@ namespace Sealify
             return File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Sealify.lnk"));
         }
 
-        internal static bool LoadBuiltinPlaylists()
-        {
-            object saved = Registry.GetValue(UninstallKey, "LoadBuiltinPlaylists", null);
-            return !(saved is int) || (int)saved != 0;
-        }
-
         private static string ShortcutName(string key)
         {
             object value = Registry.GetValue(UninstallKey, key, null);
@@ -99,6 +93,8 @@ namespace Sealify
             if (!Directory.Exists(directory)) return true;
             string[] entries = Directory.GetFileSystemEntries(directory);
             if (entries.Length == 0) return true;
+            // Uninstall preserves the user's library. Reinstall may add the
+            // binaries next to it, but never overwrite unrelated entries.
             string data = Path.Combine(directory, "SealifyData");
             if (entries.Length != 1 || !String.Equals(entries[0], data, StringComparison.OrdinalIgnoreCase)
                 || !Directory.Exists(data) || (File.GetAttributes(data) & FileAttributes.ReparsePoint) != 0)
@@ -107,7 +103,7 @@ namespace Sealify
             return marker.Exists && (marker.Attributes & FileAttributes.ReparsePoint) == 0 && marker.Length == 0;
         }
 
-        internal static string Install(string directory, bool desktop, bool playlists, bool lyrics, IProgress<Stage> status)
+        internal static string Install(string directory, bool desktop, bool lyrics, IProgress<Stage> status)
         {
             if (directory.Length > 210 || !directory.EndsWith(@"\Sealify", StringComparison.OrdinalIgnoreCase)
                 || directory.StartsWith(@"\\") || !Path.IsPathRooted(directory) || Path.GetFullPath(directory) != directory)
@@ -126,23 +122,21 @@ namespace Sealify
                 if (!HasRuntime())
                     throw new InvalidOperationException("Не удалось установить Microsoft WebView2. Проверьте подключение к интернету и попробуйте ещё раз.");
             }
-            WithLyrics(directory, lyrics, status, () => InstallPlayer(directory, desktop, playlists, lyrics, status));
+            WithLyrics(directory, lyrics, status, () => InstallPlayer(directory, desktop, lyrics, status));
             return CompletionMessage(desktop);
         }
 
-        private static void InstallPlayer(string directory, bool desktop, bool playlists, bool lyrics, IProgress<Stage> status)
+        private static void InstallPlayer(string directory, bool desktop, bool lyrics, IProgress<Stage> status)
         {
             status.Report(Stage.Player);
-            string options = (desktop ? "/Desktop " : "") + (playlists ? "" : "/NoBuiltinPlaylists ")
-                + (lyrics ? "/LyricsSync " : "");
+            // NSIS expects the destination after /D= to be last and unquoted, even with spaces.
+            string options = (desktop ? "/Desktop " : "") + (lyrics ? "/LyricsSync " : "");
             int result = RunEmbedded("Package.exe", options + "/D=" + directory,
                 () => status.Report(Stage.Unpacking));
             if (result == 10)
                 throw new InvalidOperationException("Не удалось заменить файлы. Закройте Sealify и повторите установку.");
             if (result != 0 || !File.Exists(Path.Combine(directory, "Sealify.exe")) || InstalledDirectory() != directory)
                 throw new InvalidOperationException("Не удалось установить плеер. Проверьте свободное место и права записи в папку.");
-            if (LoadBuiltinPlaylists() != playlists)
-                throw new InvalidOperationException("Не удалось сохранить выбор готовых плейлистов. Повторите установку.");
             if (!Object.Equals(Registry.GetValue(UninstallKey, "LyricsSync", null), lyrics ? 1 : 0))
                 throw new InvalidOperationException("Не удалось сохранить выбор LyricsSync. Повторите установку.");
         }

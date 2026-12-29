@@ -27,6 +27,7 @@ mod soundcloud;
 mod stems;
 mod storage;
 mod ui_scale;
+mod updater;
 mod wallpaper;
 mod webview_fetch;
 
@@ -129,6 +130,8 @@ fn main_commands() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + S
         imports::metadata::file_tags,
         imports::metadata::save_file_links,
         imports::metadata::embedded_cover,
+        imports::edits::save_import_tags,
+        imports::edits::export_import,
         catalog::cover::cover_thumbnail,
         lyrics::lyrics_lookup,
         lyrics::lyrics_cache,
@@ -143,6 +146,7 @@ fn main_commands() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + S
         preferences::window_logos,
         preferences::player_settings,
         autostart::windows_autostart,
+        updater::updates,
         preferences::flow_settings,
         prepare_local,
         local_waveform,
@@ -154,6 +158,7 @@ fn main_commands() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + S
         soundcloud::sets::soundcloud_set_index,
         soundcloud::sets::likes::soundcloud_public_likes,
         soundcloud::sets::albums::soundcloud_releases,
+        soundcloud::sets::albums::soundcloud_top,
         soundcloud::sets::soundcloud_set_track,
         soundcloud::related_tracks,
         soundcloud::cancel_search,
@@ -163,6 +168,7 @@ fn main_commands() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + S
         catalog::music::albums::album_search,
         catalog::music::albums::yandex_releases,
         catalog::music::albums::deezer_releases,
+        catalog::music::popularity::artist_top,
         catalog::music::playlist_page,
         catalog::music::yandex::yandex_likes,
         catalog::music::yandex::yandex_liked_tracks,
@@ -193,7 +199,6 @@ fn main_commands() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + S
         library::sources::audio_sources,
         library::saved_tracks,
         library::saved_format,
-        library::playlists::builtin_playlists_enabled,
         library::playlists::saved_playlists,
         library::playlists::save_playlist,
         library::playlists::remove_playlist,
@@ -206,6 +211,7 @@ fn main_commands() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + S
         feeds::profile_tracks,
         network::warm_audio,
         network::flow_clip,
+        network::flow_beat,
         network::flow_stems,
         network::cancel_flow_stems,
         network::flow_preview,
@@ -219,6 +225,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     library::listening::setup(app)?;
     library::counts::setup(app)?;
     recommendation_state::setup(app)?;
+    updater::setup(app);
     frame::setup(app)
 }
 
@@ -229,6 +236,7 @@ fn shutdown(app: &tauri::AppHandle) {
     let _ = app.state::<library::counts::Store>().flush();
     let _ = app.state::<recommendation_state::Store>().flush();
     app.state::<discord::Discord>().shutdown();
+    updater::on_exit(app);
 }
 
 fn main() {

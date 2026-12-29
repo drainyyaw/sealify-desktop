@@ -28,8 +28,8 @@ pub fn vocal_stream(
 }
 
 fn vocal_mono(mut decoder: impl Source<Item = f32>) -> Option<(u32, impl Iterator<Item = f32>)> {
-    let rate = decoder.sample_rate();
-    let channels = decoder.channels();
+    let rate = decoder.sample_rate().get();
+    let channels = decoder.channels().get();
     if !(8_000..=96_000).contains(&rate) || !(1..=2).contains(&channels) {
         return None;
     }
@@ -61,7 +61,7 @@ impl WaveformJob {
             return None;
         }
         let decoder = Decoder::try_from(File::open(self.path).ok()?).ok()?;
-        let channels = decoder.channels() as usize;
+        let channels = usize::from(decoder.channels().get());
         envelope(decoder, channels, active)
     }
 }

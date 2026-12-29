@@ -62,6 +62,19 @@
           {:else}<button class="minor" onclick={()=>confirm=true}><RotateCcw /> Сбросить оценки</button>{/if}
         </div>
       {/if}
+      {#if tool.key==='harmony'}
+        <div class="analysis">
+          <label>Качество анализа звука
+            <select aria-label="Качество анализа звука" value={store.quality}
+              disabled={disabled || (!store.flags.neural && !store.flags.harmony)} onchange={e=>store.setQuality(e.currentTarget.value)}>
+              <option value="fast">Быстрое</option>
+              <option value="balanced">Сбалансированное</option>
+              <option value="maximum">Максимальное</option>
+            </select>
+          </label>
+          <p>Для сравнения тембра и гармонии в локальных и скачанных треках. Чем выше качество, тем дольше анализ. На воспроизведение не влияет.</p>
+        </div>
+      {/if}
     {/each}
   </section>
   {#if store.flags.custom}
@@ -74,7 +87,6 @@
           <option value="">Все плейлисты</option><option value="system:favorites">Любимые</option>
           {#each playlists.shelves.data.personal as list}<option value={list.key}>{list.title}</option>{/each}
           {#each playlists.lists as list}<option value={list.url}>{list.title}</option>{/each}
-          {#each playlists.mixes as list}<option value={'mix:'+list.cover}>{list.title}</option>{/each}
         </select>
       </label>
       <p>{scope ? 'Неизменённые параметры наследуются из общих настроек.' : 'Каждый ползунок задаёт силу одного признака. Сумма может превышать 100%.'}</p>
@@ -117,7 +129,8 @@
   .switch.sub{padding-left:2.4rem}.switch:last-child{padding-bottom:.3rem}
   .presets,.top,.scope,.forget,.sliders span{display:flex;align-items:center;justify-content:space-between;gap:.8rem}
   .presets{border-top:1px solid var(--rule);padding-top:1rem;flex-wrap:wrap}.top h2{margin:0}.forget{justify-content:flex-start;flex-wrap:wrap;padding:0 0 1rem 2.4rem}.minor{color:var(--accent-ink)}
-  .scope{justify-content:flex-start;font-weight:650;margin:1.2rem 0 .6rem}.scope select{background:var(--card);color:var(--ink);font:inherit;border:1px solid var(--rule);border-radius:.9rem;padding:.65rem 1rem;max-width:70%;text-overflow:ellipsis;min-width:0}
+  .scope{justify-content:flex-start;font-weight:650;margin:1.2rem 0 .6rem}select{background:var(--card);color:var(--ink);font:inherit;border:1px solid var(--rule);border-radius:.9rem;padding:.65rem 1rem;max-width:70%;text-overflow:ellipsis;min-width:0}
+  .analysis{padding:0 0 1rem 2.4rem}.analysis label{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem;font-weight:650}.analysis select{max-width:100%}
   .sliders,.filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:2.5rem}.sliders{row-gap:.8rem;padding:1.3rem 0}.sliders span{font-size:.94rem;font-weight:660}.sliders b{font-variant-numeric:tabular-nums}.sliders label:has(:disabled){opacity:.5}
   @media(max-width:850px){.sliders,.filters{column-gap:1.4rem}.switch{gap:.7rem}.switch.sub{padding-left:1.8rem}.sliders span{font-size:.89rem}}
   @media(max-width:740px){.filters{grid-template-columns:1fr}.sliders span{align-items:start}.sliders label{display:flex;flex-direction:column;justify-content:space-between}}

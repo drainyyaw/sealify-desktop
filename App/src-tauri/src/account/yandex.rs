@@ -152,7 +152,7 @@ pub async fn yandex_account(
             };
             let (name, token) = result?;
             vault::yandex_session_save(&name, token.as_str())?;
-            return Ok(to_status(Some(name), true, configured.is_some()));
+            Ok(to_status(Some(name), true, configured.is_some()))
         }
     }
 }

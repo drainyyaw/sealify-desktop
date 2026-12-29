@@ -1,3 +1,4 @@
+"""Prepare one reviewed audio/LRC pair locally for train.py and train_phrase.py."""
 import argparse
 from pathlib import Path
 import re
@@ -57,7 +58,7 @@ def prepare(audio, lrc, models, out):
 
 
 if __name__=='__main__':
-    parser = argparse.ArgumentParser(description='Prepare one reviewed audio/LRC pair locally for train.py and train_phrase.py.')
+    parser = argparse.ArgumentParser(description=__doc__)
     for name in ('audio','lrc','models','out'):
         parser.add_argument(name,type=Path)
     args = parser.parse_args()

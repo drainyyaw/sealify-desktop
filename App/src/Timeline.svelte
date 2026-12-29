@@ -55,7 +55,10 @@
           <path id="wave-bars" d={path} />
         </svg>
         <div class="wavePlayed">
-          <svg viewBox="0 0 {width} 40" preserveAspectRatio="none" stroke-linecap="round" fill="none"><use href="#wave-bars" /></svg>
+          <svg viewBox="0 0 {width} 40" preserveAspectRatio="none" stroke-linecap="round" fill="none">
+            <defs><linearGradient id="wave-tones"><stop stop-color="var(--accent)" /><stop offset="1" stop-color="var(--material-wave,var(--accent))" /></linearGradient></defs>
+            <use href="#wave-bars" />
+          </svg>
         </div>
       </div>
     {:else}
@@ -79,5 +82,9 @@
 </div>
 
 <style>
+  :global(:root[data-material]:not([data-material-wave])) .wave{--accent:var(--material-wave);--accent-ink:var(--material-wave);--accent-soft:color-mix(in srgb,var(--accent) 12%,transparent)}
+  :global(:root[data-material-wave]) .wave{--wave-rest:var(--material-rest);--track-rest:var(--material-rest)}
+  :global(:root[data-material-wave]) .wave use{stroke:url(#wave-tones)}
+  :global(:root[data-material-wave]) .rail::before{background:linear-gradient(90deg,var(--accent),var(--material-wave))}
   .mixZone{position:absolute;inset-block:0;min-width:3px;background:var(--accent-soft);border-left:1px dashed var(--accent);pointer-events:none;border-radius:2px}
 </style>

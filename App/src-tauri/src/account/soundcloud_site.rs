@@ -79,7 +79,9 @@ pub async fn soundcloud_site(
         .join("SoundCloudSite");
     let page = match track {
         Some(url) => url,
-        None if profile.is_dir() => "https://soundcloud.com/you/library".parse().map_err(|_| ERROR)?,
+        None if profile.is_dir() => "https://soundcloud.com/you/library"
+            .parse()
+            .map_err(|_| ERROR)?,
         None => SIGN_IN.parse().map_err(|_| ERROR)?,
     };
     WebviewWindowBuilder::new(&window, SITE, WebviewUrl::External(page))

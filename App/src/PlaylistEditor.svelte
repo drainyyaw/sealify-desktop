@@ -14,7 +14,7 @@
   import type { Session, Song } from './Session.svelte';
   import { entryId, PlaylistDraft } from './Shelves.svelte';
   import { downloadsTitle, formatTime } from './Player';
-  import { emptyFilters,trackMatcher } from './TrackFilters';
+  import { emptyFilters,trackView } from './TrackFilters';
   import TrackFilters from './TrackFilters.svelte';
 
   let {player,open,inline,createPlaylist}:{player:Session;open:(key:string)=>void;inline?:PlaylistDraft;createPlaylist:(songs:Song[])=>void}=$props();
@@ -60,8 +60,8 @@
       seen.add(t.id);return true;
     });
   });
-  const match=$derived(trackMatcher(draft.filters,player));
-  const results=$derived(match ? library.filter(match) : library);
+  const view=$derived(trackView(library,draft.filters,player,t=>t));
+  const results=$derived(view.items);
   let entries=$state<HTMLDivElement>()!;
   function restart(){draft.limit=50;entries.scrollTop=0;}
   let mounted=false;
@@ -133,7 +133,8 @@
     <div class="songs">
       {#each shelves.data.personal as list (list.key)}
         <button class="entry" disabled={shelves.saving} onclick={()=>save(list.key)}>
-          {#if shelves.data.details[list.key]?.cover}<img alt="" src={shelves.data.details[list.key].cover} />{:else}<ListMusic />{/if}
+          {const cover=$derived(shelves.data.details[list.key]?.cover??list.albumCover)}
+          {#if cover}<img alt="" referrerpolicy="no-referrer" {...trackImage(list.key,cover,'thumb')} />{:else}<ListMusic />{/if}
           <span class="text"><strong>{list.title}</strong><small>{trackCount(list.tracks.length)}</small></span><Plus />
         </button>
       {/each}
@@ -185,12 +186,12 @@
         {/each}
         <button type="button" class="minor" disabled={!draft.selected.length} onclick={()=>draft.selected=[]}>Очистить</button>
       </div>
-      <TrackFilters bind:filters={draft.filters} label="Поиск треков в медиатеке" total={library.length} found={results.length} ready={player.counts.ready} changed={restart} />
+      <TrackFilters bind:filters={draft.filters} label="Поиск треков в медиатеке" total={library.length} found={results.length} ready={player.counts.ready} changed={restart} popularity={view.popularity} />
       <div class="songs" bind:this={entries}>
         {#each results.slice(0,draft.limit) as t (t.id)}
           <button type="button" class="entry" aria-pressed={picked.has(t.id)} onclick={()=>toggle(t)}>
             <img alt="" loading="lazy" referrerpolicy="no-referrer" {...trackImage(t.id,t.artwork,'thumb')} />
-            <span class="text"><strong>{t.title}</strong><small>{artistLabel(t.artist,t.cloud)}</small></span><PlayCount {player} id={t.id} />{#if inline&&t.durationMs}<time>{formatTime(t.durationMs)}</time>{/if}{#if picked.has(t.id)}<Check />{:else}<Plus />{/if}
+            <span class="text"><strong>{t.title}</strong><small>{artistLabel(t.artist,t.cloud)}</small></span><PlayCount {player} id={t.id} popularity={view.popularity} />{#if inline&&t.durationMs}<time>{formatTime(t.durationMs)}</time>{/if}{#if picked.has(t.id)}<Check />{:else}<Plus />{/if}
           </button>
         {/each}
         {#if !library.length}<p>Добавить треки можно позже через меню «…» рядом с песней.</p>{/if}

@@ -16,6 +16,7 @@ use std::{
 use tauri::{AppHandle, Manager};
 use tokio::sync::{OnceCell, Semaphore};
 
+mod album;
 pub mod counts;
 pub mod listening;
 pub mod locations;
@@ -141,6 +142,10 @@ pub struct Track {
     artist: String,
     artwork: Option<String>,
     duration_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    plays: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    popularity: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     credits: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -456,6 +461,8 @@ pub async fn download_track(
             artist: row.artist,
             artwork: row.artwork,
             duration_ms: row.duration_ms,
+            plays: row.plays,
+            popularity: row.popularity,
             credits: None,
             album_title: row.album_title,
             isrc: row.isrc,
@@ -503,14 +510,10 @@ pub async fn download_track(
         if matches!(
             catalog::provider(&track.url),
             Some(catalog::Provider::Youtube | catalog::Provider::Ytmusic)
-        ) {
-            match stop.wait(download_youtube(&dir, &track, &progress)).await? {
-                Ok(()) => {
-                    remember(&dir, &track)?;
-                    return Ok(None);
-                }
-                Err(_) => {}
-            }
+        ) && let Ok(()) = stop.wait(download_youtube(&dir, &track, &progress)).await?
+        {
+            remember(&dir, &track)?;
+            return Ok(None);
         }
         if background == Some(true) {
             return Err("SoundCloud: поток недоступен".into());
@@ -621,6 +624,8 @@ mod tests {
             title: "Тест: /?*".into(),
             artist: "Demo".into(),
             duration_ms: None,
+            plays: None,
+            popularity: None,
             credits: None,
             album_title: None,
             isrc: None,

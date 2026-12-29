@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use rodio::{OutputStream, OutputStreamBuilder, Sink};
+use rodio::{DeviceSinkBuilder, MixerDeviceSink, Player as AudioPlayer};
 use serde::{Deserialize, Serialize};
 
 mod equalizer;
@@ -70,6 +70,8 @@ pub struct Playback {
     pub volume: u8,
     pub overlap_ms: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub keylock: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub fade_in_ms: Option<u64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub levels: Vec<(u64, u8)>,
@@ -83,13 +85,14 @@ pub struct Player {
     duration: Option<Duration>,
     volume: u8,
     equalizer: equalizer::Control,
-    sink: Option<Sink>,
+    sink: Option<AudioPlayer>,
     deck: Option<flow::Output>,
-    outgoing: Option<Sink>,
+    outgoing: Option<AudioPlayer>,
     overlap_ms: u64,
+    keylock: Option<bool>,
     fade_in_ms: Option<u64>,
-    preview: Option<Sink>,
-    output: Option<OutputStream>,
+    preview: Option<AudioPlayer>,
+    output: Option<MixerDeviceSink>,
     playback: Arc<()>,
     levels: Option<waveform::Levels>,
     rhythm: Option<rhythm::Rhythm>,
@@ -110,6 +113,7 @@ impl Default for Player {
             deck: None,
             outgoing: None,
             overlap_ms: 0,
+            keylock: None,
             fade_in_ms: None,
             preview: None,
             output: None,
@@ -240,15 +244,15 @@ impl Player {
         self.control(Action::Status)
     }
 
-    fn new_sink(&mut self) -> Result<Sink, String> {
+    fn new_sink(&mut self) -> Result<AudioPlayer, String> {
         if self.output.is_none() {
             self.output = Some(
-                OutputStreamBuilder::open_default_stream()
+                DeviceSinkBuilder::open_default_sink()
                     .map_err(|_| "Не удалось открыть устройство вывода звука")?,
             );
         }
         let output = self.output.as_ref().expect("output was opened above");
-        let sink = Sink::connect_new(output.mixer());
+        let sink = AudioPlayer::connect_new(output.mixer());
         sink.set_volume(output_gain(self.volume));
         Ok(sink)
     }
@@ -298,6 +302,7 @@ impl Player {
         }
         self.preview = None;
         self.outgoing = None;
+        self.keylock = None;
         let plan = plan.and_then(|mut p| {
             let old = self.sink.as_ref()?;
             if !p.valid() || paused || old.is_paused() || old.empty() {
@@ -317,7 +322,12 @@ impl Player {
                 self.position().as_millis() as u64,
                 offset.as_millis() as u64,
             );
-            (p.valid() && self.deck.as_ref()?.finish(p.clone())).then_some(p)
+            let lock = p.fit_beat();
+            if !p.valid() || !self.deck.as_ref()?.finish(p.clone()) {
+                return None;
+            }
+            self.keylock = lock;
+            Some(p)
         });
         self.overlap_ms = plan.as_ref().map_or(0, |p| p.duration_ms);
         self.fade_in_ms = plan.as_ref().and_then(|p| p.fade_in_ms);
@@ -402,10 +412,10 @@ impl Player {
             }
         }
         let position_ms = self.position().as_millis() as u64;
-        if self.outgoing.as_ref().is_some_and(Sink::empty) {
+        if self.outgoing.as_ref().is_some_and(AudioPlayer::empty) {
             self.outgoing = None;
         }
-        if self.sink.as_ref().is_none_or(Sink::empty)
+        if self.sink.as_ref().is_none_or(AudioPlayer::empty)
             || (self.outgoing.is_none()
                 && self.fade_in_ms.is_none_or(|ms| {
                     position_ms.saturating_sub(self.offset.as_millis() as u64) >= ms
@@ -414,10 +424,11 @@ impl Player {
             self.outgoing = None;
             self.overlap_ms = 0;
             self.fade_in_ms = None;
+            self.keylock = None;
         }
         Ok(Playback {
             index: self.index,
-            ended: self.sink.as_ref().is_some_and(Sink::empty),
+            ended: self.sink.as_ref().is_some_and(AudioPlayer::empty),
             playing: self
                 .sink
                 .as_ref()
@@ -428,6 +439,7 @@ impl Player {
                 .as_ref()
                 .and_then(|r| r.around(position_ms, self.offset.as_millis() as u64)),
             overlap_ms: self.overlap_ms,
+            keylock: self.keylock,
             fade_in_ms: self.fade_in_ms,
             duration_ms: self.duration.map(|value| value.as_millis() as u64),
             volume: self.volume,
@@ -482,7 +494,7 @@ mod tests {
 
     #[test]
     fn sink_applies_the_gain_and_keeps_the_display_percentage() {
-        let (sink, _output) = Sink::new();
+        let (sink, _output) = AudioPlayer::new();
         let mut player = Player {
             sink: Some(sink),
             ..Player::default()

@@ -1,7 +1,9 @@
 use crate::{imports, library};
 use serde::Serialize;
 use tauri::AppHandle;
+mod resample;
 mod spectrum;
+pub use resample::AnalysisQuality;
 
 #[derive(Serialize)]
 pub struct Features {
@@ -56,6 +58,7 @@ pub async fn recommendation_audio(
     id: String,
     neural: Option<bool>,
     harmony: Option<bool>,
+    quality: Option<AnalysisQuality>,
 ) -> Option<Features> {
     static JOBS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
     let permit = JOBS.acquire().await.ok()?;
@@ -71,7 +74,9 @@ pub async fn recommendation_audio(
         }
         let pcm: Vec<_> = samples.take(rate as usize * 24).collect();
         let mut result = measure(rate, pcm.iter().copied())?;
-        let mono = spectrum::resample(&pcm, rate);
+        let Some(mono) = resample::mono(&pcm, rate, quality.unwrap_or_default()) else {
+            return Some(result);
+        };
         if harmony == Some(true) {
             result.harmony = spectrum::harmony(&mono);
         }

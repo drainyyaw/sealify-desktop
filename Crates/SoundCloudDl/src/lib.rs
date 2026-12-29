@@ -1,3 +1,17 @@
+//! # Example
+//!
+//! ```no_run
+//! use soundcloud_dl::SoundCloud;
+//!
+//! # async fn run() -> Result<(), soundcloud_dl::Error> {
+//! let sc = SoundCloud::new().await?;
+//! let track = sc.resolve_track("https://soundcloud.com/forss/flickermood").await?;
+//! let audio = sc.download(&track, std::path::Path::new("out"), &Default::default()).await?;
+//! println!("saved: {}", audio.path.display());
+//! # Ok(())
+//! # }
+//! ```
+
 pub mod client;
 pub mod error;
 pub mod hls;
@@ -55,7 +69,11 @@ pub fn sanitize_filename(name: &str) -> String {
 }
 
 pub fn track_stem(track: &TrackInfo) -> String {
-    let artist = track.user.as_ref().map(|u| u.username.as_str()).unwrap_or("unknown");
+    let artist = track
+        .user
+        .as_ref()
+        .map(|u| u.username.as_str())
+        .unwrap_or("unknown");
     sanitize_filename(&format!("{artist} - {}", track.title))
 }
 

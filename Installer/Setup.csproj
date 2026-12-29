@@ -12,10 +12,22 @@
     <BaseIntermediateOutputPath>..\target\setup\obj\</BaseIntermediateOutputPath>
     <IntermediateOutputPath>$(BaseIntermediateOutputPath)$(Configuration)\</IntermediateOutputPath>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(UpdateOnly)' == 'true'">
+    <AssemblyName>SealifyUpdate</AssemblyName>
+    <DefineConstants>UPDATE_ONLY</DefineConstants>
+    <IntermediateOutputPath>$(BaseIntermediateOutputPath)$(Configuration)Update\</IntermediateOutputPath>
+  </PropertyGroup>
   <ItemGroup>
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.IO.Compression" />
+    <Compile Include="Update.cs" />
+    <Compile Include="Package.cs" />
+    <Compile Include="LyricsPackage.cs" />
+    <Compile Include="..\target\setup\Version.cs" />
+    <EmbeddedResource Include="..\target\setup\Package.exe"><LogicalName>Package.exe</LogicalName></EmbeddedResource>
+  </ItemGroup>
+  <ItemGroup Condition="'$(UpdateOnly)' != 'true'">
     <Reference Include="System.Xml" />
     <Reference Include="System.Xaml" />
     <Reference Include="System.Windows.Forms" />
@@ -24,13 +36,9 @@
     <Reference Include="PresentationFramework" />
     <Page Include="Setup.xaml" />
     <Compile Include="Setup.cs" />
-    <Compile Include="Package.cs" />
-    <Compile Include="LyricsPackage.cs" />
-    <Compile Include="..\target\setup\Version.cs" />
     <Resource Include="..\target\setup\Artwork.png"><Link>Artwork.png</Link></Resource>
     <Resource Include="..\target\setup\Vinyl.png"><Link>Vinyl.png</Link></Resource>
     <Resource Include="Art\Welcome.jpg;Art\Options.jpg;Art\Installing.jpg;Art\Complete.jpg;Art\Failed.jpg" />
-    <EmbeddedResource Include="..\target\setup\Package.exe"><LogicalName>Package.exe</LogicalName></EmbeddedResource>
     <EmbeddedResource Include="..\target\setup\LyricsSync.zip"><LogicalName>LyricsSync.zip</LogicalName></EmbeddedResource>
     <EmbeddedResource Include="..\.tools\MicrosoftEdgeWebview2Setup.exe"><LogicalName>MicrosoftEdgeWebview2Setup.exe</LogicalName></EmbeddedResource>
   </ItemGroup>

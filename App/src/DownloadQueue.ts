@@ -18,6 +18,7 @@ type Entry = SaveJob & {
 
 export class DownloadQueue {
   private jobs = new Map<string, Entry>();
+  private waiting = new Set<{url:string;priority:SavePriority}>();
   private running = 0;
   private serial = 0;
 
@@ -27,7 +28,12 @@ export class DownloadQueue {
     const pending = this.jobs.get(url);
     if (pending) {
       if (pending.controller.signal.aborted) {
-        return pending.done.then(() => saved() ? undefined : this.enqueue(url,priority,start,saved));
+        const request={url,priority};
+        this.waiting.add(request);
+        const resume=()=>{
+          if (this.waiting.delete(request) && !saved()) return this.enqueue(url,priority,start,saved);
+        };
+        return pending.done.then(resume,resume);
       }
       const manual = priority === 'manual' && pending.priority !== 'manual';
       if (manual || ranks[priority] < ranks[pending.priority] && pending.priority !== 'manual') {
@@ -46,8 +52,12 @@ export class DownloadQueue {
   }
 
   cancel(url: string) {
+    for (const request of this.waiting) if (request.url===url) this.waiting.delete(request);
     const job = this.jobs.get(url);
-    if (!job) return;
+    if (job) this.abort(url,job);
+  }
+
+  private abort(url:string,job:Entry) {
     job.controller.abort();
     if (!job.running) {
       this.jobs.delete(url);
@@ -56,7 +66,8 @@ export class DownloadQueue {
   }
 
   cancelBatch() {
-    for (const [url, job] of this.jobs) if (job.priority === 'batch') this.cancel(url);
+    for (const request of this.waiting) if (request.priority==='batch') this.waiting.delete(request);
+    for (const [url, job] of this.jobs) if (job.priority === 'batch') this.abort(url,job);
   }
 
   private pump() {

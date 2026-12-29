@@ -68,7 +68,7 @@ fn prepare(profile: &Path) {
         let path = profile.join("Imports").join(format!("{n:064x}"));
         fs::create_dir_all(&path).unwrap();
         let mut bytes = wav.clone();
-        for (i, sample) in bytes[44..].chunks_exact_mut(2).enumerate() {
+        for (i, sample) in bytes[44..].as_chunks_mut::<2>().0.iter_mut().enumerate() {
             let gain = if i % period < 2400 { 7200. } else { 1900. };
             let phase = i as f64 * std::f64::consts::TAU / 48000.;
             let wave = if n == 3 {

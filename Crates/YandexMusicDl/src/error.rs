@@ -30,7 +30,10 @@ impl fmt::Display for Error {
                 }
             }
             Error::TokenRequired => {
-                write!(f, "a Yandex OAuth token is required (anonymous mode returns 30s previews)")
+                write!(
+                    f,
+                    "a Yandex OAuth token is required (anonymous mode returns 30s previews)"
+                )
             }
             Error::NotFound(url) => write!(f, "not found: {url}"),
             Error::NoStream(url) => write!(f, "no playable stream for {url}"),

@@ -70,7 +70,7 @@ async fn exercise(window: WebviewWindow, step: u8) -> Result<(), String> {
             .unwrap() = Some(vec![sample.0.join("Файл.WAV"), sample.0.join("Album")]);
         until(
             &window,
-            "!one('main .track') && one('.hero + .sectionHead h2')?.textContent==='Плейлисты' && one('.shelf .album') && click(one('nav button:nth-child(2)'))",
+            "!one('main .track,.homeLists,.shelf .album') && click(one('nav button:nth-child(2)'))",
         )
         .await?;
         until(&window, "click(one('#library-import'))").await?;
@@ -87,13 +87,13 @@ async fn exercise(window: WebviewWindow, step: u8) -> Result<(), String> {
         } else {
             "Файл"
         };
-        until(&window, &format!("Array.from(document.querySelectorAll('main .trackName'),e=>e.title).join('|')==='{titles}' && !one('main .shelf,footer') && click(one('nav button:nth-child(2)'))")).await?;
+        until(&window, &format!("Array.from(document.querySelectorAll('.homeRecent .trackName'),e=>e.title).join('|')==='{titles}' && !one('footer') && click(one('nav button:nth-child(2)'))")).await?;
         until(
             &window,
-            "parseInt(one('.queueTools .totals')?.textContent)===0 && click(one('nav button:first-child'))",
+            "parseInt(one('#library-queue-card small')?.textContent)===0 && click(one('nav button:first-child'))",
         )
         .await?;
-        until(&window, "click(one('.hero + .sectionHead button'))").await?;
+        until(&window, "click(one('.homeRecent .sectionHead button'))").await?;
         if step == 2 {
             until(&window, "one('.recentPage .toolsRow')?.textContent.includes('12') && click(one('.recentPage .create:enabled'))").await?;
             until(&window, "one('dialog.editor input[type=text]')?.value==='Недавно слушали' && document.querySelectorAll('dialog.editor .entry[aria-pressed=true]').length===2 && click(one('dialog.editor .bottom .solid:enabled'))").await?;
@@ -113,7 +113,7 @@ async fn exercise(window: WebviewWindow, step: u8) -> Result<(), String> {
             return Err("Audio level changed on playback".into());
         }
         if step == 2 {
-            until(&window, "click(one('.hero + .sectionHead button'))").await?;
+            until(&window, "click(one('.homeRecent .sectionHead button'))").await?;
             until(
                 &window,
                 "click(one('.recentPage .toolsRow button:last-child'))",

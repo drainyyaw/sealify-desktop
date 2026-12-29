@@ -1019,6 +1019,24 @@ pub async fn flow_clip(
 }
 
 #[tauri::command]
+pub async fn flow_beat(
+    app: AppHandle,
+    audio: State<'_, Network>,
+    token: u64,
+    plan: Transition,
+) -> Result<(), &'static str> {
+    static JOBS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+    let permit = JOBS.acquire().await.map_err(|_| STOPPED)?;
+    let (_, clip) = audio.excerpt(&app, token).ok_or(STOPPED)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _permit = permit;
+        clip.prepare_beat(&plan)
+    })
+    .await
+    .map_err(|_| "Не удалось обработать темп фрагмента.")?
+}
+
+#[tauri::command]
 pub fn cancel_flow_stems(audio: State<'_, Network>, job: u64) {
     if let Ok(jobs) = audio.stem_jobs.lock()
         && let Some((_, flag)) = jobs.iter().find(|(id, _)| *id == job)

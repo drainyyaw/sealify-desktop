@@ -1,3 +1,4 @@
+"""Acoustic features in the original clock. No song IDs or reference timestamps."""
 import re
 
 import numpy as np
@@ -17,6 +18,7 @@ def envelope(voice):
 
 
 def measurements(trace, other, db):
+    """Features for a bounded onset correction, independent of line identity."""
     starts = trace['starts']
     gap = np.clip((starts-np.r_[0,trace['ends'][:-1]])/400, 0, 1)
     delta = np.clip((other['starts']-starts)/320, -1, 1)

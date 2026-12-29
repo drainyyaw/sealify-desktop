@@ -18,7 +18,7 @@ pub fn decrypt(data: &[u8], key: &[u8]) -> crate::Result<Vec<u8>> {
     while i < total {
         let end = (i + BLOCK).min(total);
         let chunk = &data[i..end];
-        if chunk_index % STRIPE == 0 && chunk.len() == BLOCK {
+        if chunk_index.is_multiple_of(STRIPE) && chunk.len() == BLOCK {
             let mut buf = chunk.to_vec();
             let mut c = cipher.clone();
             for block in buf.chunks_mut(8) {
@@ -55,7 +55,7 @@ mod tests {
         while i < data.len() {
             let end = (i + BLOCK).min(data.len());
             let chunk = &data[i..end];
-            if chunk_index % STRIPE == 0 && chunk.len() == BLOCK {
+            if chunk_index.is_multiple_of(STRIPE) && chunk.len() == BLOCK {
                 let mut buf = chunk.to_vec();
                 let mut c = BlowfishCbcEnc::new_from_slices(key, &[0u8; 8]).unwrap();
                 for block in buf.chunks_mut(8) {

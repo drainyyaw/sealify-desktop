@@ -13,7 +13,7 @@
   import { trackInfo } from './TrackInfo';
   import YandexSave from './YandexSave.svelte';
 
-  let { player, track, remove, inAlbum=false }: { player: Session; track: CloudTrack; remove: (track: CloudTrack) => void; inAlbum?:boolean } = $props();
+  let { player, track, remove, inAlbum=false, playlist=false }: { player: Session; track: CloudTrack; remove: (track: CloudTrack) => void; inAlbum?:boolean; playlist?:boolean } = $props();
   const saved = $derived(player.offline.has(track.url));
   const selected=$derived(!track.fromLikes ? player.audioOverride(track.url) : undefined);
   const copy=$derived(selected ?? player.copySources.get(track.url) ?? (saved ? undefined : (player.current?.id===track.url ? player.playingSource : track.editionFile ?? player.preparedCopies.get(track.url))));
@@ -33,6 +33,10 @@
   <PlatformLogo source={sourceOf(item)} />{sourceName(item)}
 {/snippet}
 
+{#snippet playlistSource()}
+  {#if playlist && !copy}<span class="streamSource" title={sourceName(track)}>{@render sourceLabel(track)}</span>{/if}
+{/snippet}
+
 {#if copy}
   {#if copy.catalog?.license}
     <button class="minor license" title="Открыть условия лицензии" onclick={()=>void viewPage(copy.catalog!.license!).catch(e=>player.error=String(e))}>{credit(copy)}</button>
@@ -49,9 +53,10 @@
     {#if inAlbum}<span class="streamSource"><PlatformLogo source="yandex" />Яндекс Музыка</span>
     {:else}<button class="minor origin" title="Открыть страницу трека" onclick={()=>void viewPage(track.url).catch(e=>player.error=String(e))}><PlatformLogo source="yandex" />Яндекс Музыка</button>{/if}
   {/if}
-  <YandexSave {player} {track} />
+  <YandexSave {player} {track} compact={playlist} />
   <button class="icon" aria-label="Свой файл" title="Привязать свой аудиофайл" disabled={player.saving.has(track.url)} onclick={()=>void player.save(track,'attach')}><FileMusic /></button>
 {:else if player.saving.has(track.url) || player.queuedSaves.has(track.url)}
+  {@render playlistSource()}
   <small class="queued" role="status"><Loader class="spin" /> {player.queuedSaves.has(track.url) ? 'В очереди' : progress === undefined ? 'Подготовка…' : progress >= 97 ? 'Проверка…' : `${progress}%`}</small>
   {#if !track.catalog && !saved && player.cancellableSaves.has(track.url)}
     {#if player.autoSaves.has(track.url)}
@@ -60,6 +65,7 @@
     <button class="icon" title="Отменить загрузку" aria-label="Отменить загрузку" onclick={()=>player.cancelSave(track.url)}><X /></button>
   {/if}
 {:else if saved}
+  {@render playlistSource()}
   <button class="minor queued" title="Управление локальной копией" onclick={() => remove(track)}><Check /> Офлайн</button>
 {:else if track.catalog}
   {#if reference(track) && linked && marked(linked)}
@@ -74,6 +80,8 @@
 {:else if player.usesWidget(track)}
   {#if !copy && track.access==='widget'}
     <span class="streamSource" title={prepared ? 'Плеер SoundCloud подготовлен · Нужен интернет' : 'Воспроизведение через SoundCloud'}><PlatformLogo source="soundcloud" />SoundCloud</span>
+  {:else}
+    {@render playlistSource()}
   {/if}
   {#if track.fromLikes}
     <button class="minor" title="Открыть на SoundCloud" onclick={officialDownload}>На сайте</button>
@@ -88,8 +96,10 @@
   {/if}
   <button class="icon" aria-label="Свой файл" title="Добавить свой аудиофайл" onclick={() => { player.error = ''; void player.save(track, 'attach'); }}><FileMusic /></button>
 {:else if unavailable}
+  {@render playlistSource()}
   <button class="minor" title="В RSS автора нет MP3. Выберите собственный аудиофайл" onclick={() => { player.error = ''; void player.save(track, 'attach'); }}><FileMusic /> Свой файл</button>
 {:else}
+  {@render playlistSource()}
   {#if inAlbum && !copy}<span class={['streamSource',{prepared:buffered}]} title={buffered ? 'Начало трека в памяти' : undefined}>{#if buffered}<Zap />{/if}<PlatformLogo source="soundcloud" />SoundCloud</span>{/if}
   <button class="minor queued" title="Скачать в медиатеку" onclick={() => player.requestDownload([track])}><Download /> Скачать</button>
 {/if}

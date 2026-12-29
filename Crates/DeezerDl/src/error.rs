@@ -30,7 +30,10 @@ impl fmt::Display for Error {
                 }
             }
             Error::AccountRequired => {
-                write!(f, "an `arl` cookie is required (anonymous access returns previews only)")
+                write!(
+                    f,
+                    "an `arl` cookie is required (anonymous access returns previews only)"
+                )
             }
             Error::NotFound(url) => write!(f, "not found: {url}"),
             Error::NoStream(url) => write!(f, "no playable stream for {url}"),

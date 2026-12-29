@@ -8,7 +8,7 @@ export type Discovery='balanced'|'sound'|'explore';
 export const modes={balanced:'Баланс',sound:'По звуку',explore:'Открытия'} as const;
 export type Context={mode:Discovery; tags?:string; liked?:ReadonlySet<string>; recent?:ReadonlySet<string>;
   profile?:Profile; scope?:string; memory?:ReadonlyMap<string,number>; saved?:ReadonlySet<string>;
-  favoriteArtists?:ReadonlySet<string>; together?:ReadonlyMap<string,number>};
+  likedTrackArtists?:ReadonlySet<string>; together?:ReadonlyMap<string,number>};
 export type Match={score:number; reasons:string[]; anchor?:string; audio:boolean;related:boolean};
 const compact=(value:string)=>searchText(value).replaceAll(' ','');
 export const owner=(track:CloudTrack)=>track.url.match(/^https:\/\/soundcloud\.com\/([\w-]+)\//)?.[1]??'';
@@ -145,13 +145,13 @@ export function affinity(seeds:Features[],candidate:Features,context:Context,vot
   if(votes>0)evidence(Math.min(18,votes+(votes>7?2:0))*(mode==='sound' ? .65 : 1),votes>7?'несколько связей SoundCloud':'похожие записи SoundCloud');
   const overlap=context.together?.get(url);
   if(overlap)evidence(Math.min(5,1.5+overlap),'встречается в пересекающихся плейлистах');
-  if(p.artist && context.favoriteArtists?.has(candidate.artist))evidence(1.25*p.artist/40,'исполнитель из любимых');
+  if(p.artist && context.likedTrackArtists?.has(candidate.artist))evidence(1.25*p.artist/40,'исполнитель трека из «Любимых»');
   if(p.learning && context.memory){
     const taste=(context.memory.get('song:'+url)??0)*.55+(context.memory.get('artist:'+candidate.artist.slice(0,128))??0)*.4;
     if(taste>0)evidence(Math.min(8,taste),'по твоим оценкам и прослушиваниям');
     else score+=Math.max(-10,taste);
   }
-  if(candidate.track.plays!==undefined){
+  if(!candidate.track.catalog && candidate.track.plays!==undefined){
     const popularity=Math.min(1,Math.log10(1+candidate.track.plays)/7);
     if(p.popularity && popularity>.25)evidence(4*p.popularity/100*popularity,'популярность на SoundCloud');
     if(p.underground && popularity<.7)evidence(6*(1-popularity),'мало прослушиваний');

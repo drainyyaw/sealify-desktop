@@ -101,7 +101,13 @@ async fn main() {
                 println!("{} results", tracks.len());
                 for t in &tracks {
                     let mark = if t.url.is_some() { "+" } else { "-" };
-                    println!("  {mark} {} — {} ({}:{:02})", t.artist, t.title, t.duration_s / 60, t.duration_s % 60);
+                    println!(
+                        "  {mark} {} — {} ({}:{:02})",
+                        t.artist,
+                        t.title,
+                        t.duration_s / 60,
+                        t.duration_s % 60
+                    );
                 }
             }
             Err(e) => {
@@ -138,7 +144,14 @@ async fn main() {
 
 async fn download_one(vk: &VkMusic, audio: &vk_music::Audio, out: &std::path::Path) {
     match vk.download(audio, out).await {
-        Ok(d) => println!("  {} — {} -> {} ({} bytes, {})", d.audio.artist, d.audio.title, d.path.display(), d.bytes, d.container),
+        Ok(d) => println!(
+            "  {} — {} -> {} ({} bytes, {})",
+            d.audio.artist,
+            d.audio.title,
+            d.path.display(),
+            d.bytes,
+            d.container
+        ),
         Err(e) => eprintln!("  {} — {}: {e}", audio.artist, audio.title),
     }
 }

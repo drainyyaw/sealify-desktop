@@ -1,17 +1,21 @@
 <script lang="ts" generics="T">
-  import { getContext, untrack, type Snippet } from 'svelte';
-  import { projectTracks,trackSelection,type Links,type TrackSelection } from './TrackFilters';
+  import { getContext, onMount, untrack, type Snippet } from 'svelte';
+  import type { PlaybackList } from './Session.svelte';
+  import { orderedProjection,projectTracks,trackSelection,type Links,type TrackSelection } from './TrackFilters';
 
   let {items:source, keyOf, children, links:sourceLinks, compact=false, disabled=false}:{
-    items:T[]; keyOf:(item:T)=>string|T; children:Snippet<[T,number]>;
+    items:T[]; keyOf:(item:T)=>string|T; children:Snippet<[T,number,PlaybackList?]>;
     links?:Links; compact?:boolean; disabled?:boolean;
   }=$props();
   const selection=getContext<TrackSelection|undefined>(trackSelection);
+  onMount(()=>selection?.registerReveal?.(id=>reveal(source.findIndex(item=>keyOf(item)===id))));
   const view=$derived.by(()=>{
     const ids=selection?.ids;
+    if(ids && selection?.sorted)return orderedProjection(source,keyOf,ids);
     return projectTracks(source,ids ? item=>ids.has(String(keyOf(item))) : undefined,sourceLinks,ids);
   });
   const {items,links,indices}=$derived(view);
+  function rowIndex(index:number){return selection?.playback ? index : indices?.[index] ?? index;}
 
   const windowed=$derived(!disabled && items.length>(compact && !links ? 20 : 64));
   let list=$state<HTMLDivElement>();
@@ -75,11 +79,11 @@
 
 {#if windowed}
   <div class={['windowed',{compact}]} bind:this={list} style:padding-top="{offset(first)}px" style:padding-bottom="{offset(items.length)-offset(end)}px">
-    {#each visible as item,i (keyOf(item))}{@render children(item,indices?.[first+i] ?? first+i)}{/each}
+    {#each visible as item,i (keyOf(item))}{@render children(item,rowIndex(first+i),selection?.playback)}{/each}
     <div class="rulerSize" bind:this={ruler} aria-hidden="true"></div>
   </div>
 {:else}
-  {#each items as item,i (keyOf(item))}{@render children(item,indices?.[i] ?? i)}{/each}
+  {#each items as item,i (keyOf(item))}{@render children(item,rowIndex(i),selection?.playback)}{/each}
 {/if}
 
 <style>

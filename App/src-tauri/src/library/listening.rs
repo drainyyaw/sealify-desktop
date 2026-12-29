@@ -23,7 +23,7 @@ pub enum Entry {
         local: String,
     },
     Online {
-        track: Track,
+        track: Box<Track>,
         #[serde(default)]
         rss: bool,
     },

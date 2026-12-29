@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 5 24 14" fill="#ff6000">
+  <!-- SoundCloud mark: Simple Icons v14 (CC0). Simplified wave bars for small sizes. -->
   <path d="M23.999 14.165c-.052 1.796-1.612 3.169-3.4 3.169h-8.18a.68.68 0 0 1-.675-.683V7.862a.747.747 0 0 1 .452-.724s.75-.513 2.333-.513a5.364 5.364 0 0 1 2.763.755 5.433 5.433 0 0 1 2.57 3.54c.282-.08.574-.121.868-.12.884 0 1.73.358 2.347.992s.948 1.49.922 2.373Z"/>
   <path d="M.6 12.6v3.5m1.65-4.3v5m1.65-5.2v5.2M5.55 10v6.8M7.2 9.2v7.6m1.65-7.3v7.3m1.65-8.3v8.3" stroke="#ff6000" stroke-width="1.1" stroke-linecap="round"/>
 </svg>

@@ -1,3 +1,4 @@
+"""Score the words inside one proposed interval, independent of the forced path."""
 import numpy as np
 
 

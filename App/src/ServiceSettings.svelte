@@ -8,6 +8,7 @@
   import type { Session } from './Session.svelte';
   import type { ProfileService } from './Catalog';
   import StoragePaths from './StoragePaths.svelte';
+  import UpdateSettings from './UpdateSettings.svelte';
   import AccountPanel from './AccountPanel.svelte';
   import DiscordLink from './DiscordLink.svelte';
   import { statusText, type DiscordUpdate } from './Discord';
@@ -80,6 +81,7 @@
       </div>
     </div>
   </section>
+  <UpdateSettings />
 </div>
 <style>
   .services{display:grid;grid-template-columns:minmax(0,1.17fr) minmax(0,1fr);gap:var(--gap)}

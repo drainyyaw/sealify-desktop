@@ -1,30 +1,31 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { sampleCover } from './CoverColors';
-  import type { Shade } from './Accent';
-  let { image, placeholder, local, sample, background, colors }: {
-    image?:HTMLImageElement; placeholder:string; local:boolean; sample:boolean; background:boolean; colors:(shades:Shade[])=>void;
+  import { sampleCover, type CoverColors } from './CoverColors';
+  let { id, image, placeholder, local, sample, background, colors }: {
+    id:string; image?:HTMLImageElement; placeholder:string; local:boolean; sample:boolean; background:boolean; colors:(value?:CoverColors)=>void;
   } = $props();
   const layers:HTMLCanvasElement[]=[];
   let active=$state<number>();
   let next=0;
   let painted='';
-  let loaded=$state.raw<{image:HTMLImageElement;src:string}>();
+  let loaded=$state.raw<{id:string;image:HTMLImageElement;src:string}>();
 
-  onDestroy(()=>colors([]));
+  onDestroy(()=>colors());
   $effect(()=>{
-    if(!sample || !loaded){colors([]);return;}
-    const {image:cover,src}=loaded;
-    if(cover!==image)return;
+    if(!sample || !loaded){colors();return;}
+    const {image:cover,src,id:track}=loaded;
+    if(cover!==image || track!==id)return;
     const controller=new AbortController();
-    void sampleCover(cover,src,controller.signal).then(result=>{
-      if(!controller.signal.aborted && cover===image && cover.currentSrc===src)colors(result);
+    void sampleCover(cover,src,controller.signal).then(shades=>{
+      if(!controller.signal.aborted && track===id && cover===image && cover.currentSrc===src && cover.src===src){
+        colors(shades.length ? {id:track,shades} : undefined);
+      }
     });
     return ()=>controller.abort();
   });
 
   $effect(()=>{
-    const cover=image;
+    const cover=image,track=id;
     if (!cover) return;
     const draw=background;
     if(!draw){painted='';active=undefined;}
@@ -32,7 +33,10 @@
     const paint=()=>{
       const fallback=cover.getAttribute('src')===placeholder;
       if (!cover.naturalWidth || (fallback && !local)) return clear();
-      loaded=fallback ? undefined : {image:cover,src:cover.currentSrc};
+      if(fallback)loaded=undefined;
+      else if(loaded?.image!==cover || loaded.src!==cover.currentSrc || loaded.id!==track){
+        loaded={id:track,image:cover,src:cover.currentSrc};
+      }
       if (!draw || cover.currentSrc===painted) return;
       const canvas=layers[next];
       const ctx=canvas.getContext('2d');
@@ -64,5 +68,7 @@
   .coverBackground{position:fixed;inset:-10%;width:120%;height:120%;pointer-events:none;z-index:-1;opacity:0;transition:opacity calc(600ms / var(--motion-speed)) ease}
   .active{opacity:.21}
   :global(:root[data-tone=dark]) .active{opacity:.23}
+  :global(:root[data-material]) .coverBackground{transition-duration:var(--material-duration)}
+  :global(:root[data-material]) .active{opacity:calc(.11 * var(--material-strength))}
   @starting-style{.coverBackground.active{opacity:0}}
 </style>

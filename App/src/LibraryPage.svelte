@@ -1,6 +1,5 @@
 <script lang="ts" module>
-  export const libraryTabs=['queue','playlists'] as const;
-  export type LibraryTab=typeof libraryTabs[number]|'tracks'|'favorites'|'import'|'create';
+  export type LibraryTab='queue'|'playlists'|'tracks'|'favorites'|'import'|'create';
 </script>
 
 <script lang="ts">
@@ -25,20 +24,13 @@
   import Pencil from '@lucide/svelte/icons/pencil';
   import PlaylistDetails from './PlaylistDetails.svelte';
   import PlaylistEditor from './PlaylistEditor.svelte';
-  import favoriteCover from './Assets/Seals/Seal02.webp';
-  import offlineCover from './Assets/Offline.webp';
   import SortIcon from '@lucide/svelte/icons/arrow-down-up';
   import Check from '@lucide/svelte/icons/check';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import type { Session, Song } from './Session.svelte';
-  import {playlistCards,type PlaylistTab} from './PlaylistCards';
-  import LibraryTabs from './LibraryTabs.svelte';
-  import MixPage from './MixPage.svelte';
+  import {playlistCards,systemCover} from './PlaylistCards';
   import type { CloudTrack } from './SoundCloud';
-  import type { Mix } from './Mixes';
-  import type { MixFeed } from './MixFeed.svelte';
   import { trackCount } from './Artists';
-  import { trackImage } from './Artwork';
   import { downloadsTitle, formatTime } from './Player';
   import ImportPanel from './ImportPanel.svelte';
   import PlaylistImport from './PlaylistImport.svelte';
@@ -49,37 +41,23 @@
   import Refresh from '@lucide/svelte/icons/refresh-cw';
   import QueueBanner from './QueueBanner.svelte';
 
-  let {player,tab,select,search,offlineOnly=$bindable(true),rows,musicRow,feeds,openPlaylists,createPlaylist,revealCurrent,main}:{
+  let {player,tab,select,search,offlineOnly=$bindable(true),rows,musicRow,openPlaylists,createPlaylist,revealCurrent,main}:{
     player:Session;tab:LibraryTab;select:(tab:LibraryTab)=>void;search:()=>void;offlineOnly:boolean;
     rows:Snippet<[(Song|string)[]]>;musicRow:Snippet<[CloudTrack,number]>;
-    feeds:Map<Mix,MixFeed>;openPlaylists:(key?:string)=>void;revealCurrent:()=>void;main:HTMLElement;
+    openPlaylists:(key?:string)=>void;revealCurrent:()=>void;main:HTMLElement;
     createPlaylist:(songs?:Song[],title?:string)=>void;
   }=$props();
   const store=$derived(player.playlists);
   const shelves=$derived(store.shelves);
-  const cards=$derived(playlistCards(player,feeds,openPlaylists));
-  function systemCover(favorite:boolean){
-    const song=(favorite?player.favoriteCovers:player.offlineCovers)[0];
-    return song?trackImage(song.id,song.artwork,'thumb').src:favorite?favoriteCover:offlineCover;
-  }
-  const pins=$derived.by(()=>{
-    if(!shelves.data.pins.length)return [];
-    const byKey=new Map<string,PlaylistTab>([...cards.mine,...cards.builtin].map(c=>[c.key,c]));
-    for(const key of ['system:favorites','system:tracks']){
-      if(!shelves.pins.has(key))continue;
-      const favorite=key==='system:favorites';
-      byKey.set(key,{key,title:favorite?'Любимые':downloadsTitle,cover:shelves.data.details[key]?.cover??systemCover(favorite)});
-    }
-    return shelves.data.pins.flatMap(key=>byKey.get(key)??[]);
-  });
+  const cards=$derived(playlistCards(player,openPlaylists));
   const systemKey=$derived(tab==='favorites'||(tab==='tracks'&&offlineOnly)?'system:'+tab:'');
-  const pinned=$derived(pins.findIndex(c=>c.key===(tab==='playlists'?store.selected:systemKey)));
-  const active=$derived(tab==='queue'||tab==='create'?tab:pinned<0?'playlists':`pin-${pinned}`);
+  const pinned=$derived(shelves.pins.has(systemKey));
   const queueInfo=$derived(shelves.data.details['system:queue']);
   const queueArt=$derived(player.queueCovers[0]);
-  const queueCover=$derived(queueInfo?.cover??(queueArt?trackImage(queueArt.id,queueArt.artwork,'thumb').src:undefined));
-  const feed=$derived(store.builtin&&feeds.get(store.builtin));
-  const index=$derived(tab==='playlists'&&!store.current&&!store.personal&&!feed);
+  const index=$derived(tab==='playlists'&&!store.current&&!store.personal);
+  const title=$derived(({playlists:'Плейлисты',favorites:'Любимые',tracks:offlineOnly?downloadsTitle:'Все треки',
+    queue:'Очередь',import:'Добавить музыку',create:'Новый плейлист'})[tab]);
+  const createLabel=$derived(shelves.draft?'Продолжить создание':'Создать плейлист');
   const songs=$derived(tab==='favorites'?player.favorites:tab==='tracks'?(offlineOnly?player.downloads:player.songs):[]);
   const localSeed=$derived(player.current?.local!==undefined && player.offline.has(player.current.id) ? player.current : songs[0]);
   let discovery=$state<ReturnType<typeof DiscoveryPanel>>();
@@ -96,13 +74,6 @@
     return total?formatTime(total):'';
   });
   function downloads(){offlineOnly=true;select('tracks');}
-  function openTab(key?:string){
-    if(key==='system:favorites')select('favorites');
-    else if(key==='system:tracks'){
-      if(tab==='tracks'&&!offlineOnly)main.scrollTop=0;
-      downloads();
-    }else openPlaylists(key);
-  }
   function toggleOffline(){offlineOnly=!offlineOnly;main.scrollTop=0;}
   let queueFilters=$state<{include:(id:string)=>void}>();
   async function jump(){
@@ -112,40 +83,25 @@
   }
 </script>
 
-<section class={['library',{index,creating:tab==='create'}]} aria-labelledby="library-heading">
-  <div class="libraryHead">
-    <h1 id="library-heading">Медиатека</h1>
-    <div class="headActions">
-      {#if tab!=='create'}
-        <button class="solid create" disabled={!shelves.ready||shelves.saving} onclick={()=>createPlaylist()}>
-          {#if shelves.draft}<Pencil />Продолжить создание{:else}<Plus />Создать плейлист{/if}
-        </button>
-      {/if}
+{#snippet actions()}
+  <div class="headActions">
+    {#if tab!=='create'}
+      <button class="solid create" title={createLabel} aria-label={createLabel} disabled={!shelves.ready||shelves.saving} onclick={()=>createPlaylist()}>
+        {#if shelves.draft}<Pencil />{:else}<Plus />{/if}<span>{createLabel}</span>
+      </button>
+    {/if}
+    {#if tab!=='import'}
       <button class="addMusic" id="library-import" aria-label="Добавить музыку" title="Добавить музыку" onclick={()=>select('import')}>
         {#if player.importing}<LoaderCircle class="spin" />{:else}<FolderPlus />{/if}<span>Добавить музыку</span>
       </button>
-    </div>
+    {/if}
   </div>
-  <div class={['libraryBar',{withPins:pins.length>0}]}>
-    <LibraryTabs {pins} {active} {shelves} busy={store.busy} {queueCover} queue={()=>select('queue')} openPlaylists={openTab} />
-    {#if tab==='queue'}
-      <div class="queueTools">
-        <small class="totals">{trackCount(player.queue.length)}{#if remaining}<span> · далее {remaining}</span>{/if}</small>
-        {#if player.queueSource}
-          <span class="queueOrigin" title={player.queueSource.title}><ListMusic /><strong dir="auto">{player.queueSource.title}</strong>
-            {#if player.manual.length}<span>Вручную: {player.manual.length}</span>{/if}
-          </span>
-        {/if}
-        <div class="queueActions">
-          <button class="icon" title="Изменить оформление очереди" aria-label="Изменить оформление очереди" disabled={!shelves.ready||shelves.saving} onclick={()=>shelves.customize('system:queue','Очередь',queueArt?.artwork)}><Pencil /></button>
-          {#if player.current}<button class="minor jump" aria-label="К текущему" title="К текущему" onclick={jump}><AudioLines /><span>К текущему</span></button>{/if}
-          {#if player.queue.length}
-            {#if !player.searchQueue}<button class="icon" aria-label="Перемешать очередь" title="Перемешать очередь" aria-pressed={player.shuffle} onclick={()=>player.shuffle=!player.shuffle}><Shuffle /></button>{/if}
-            <button class="icon" aria-label={shelves.draft?'Добавить очередь в черновик':'Сохранить очередь в плейлист'} title={shelves.draft?'Добавить очередь в черновик':'Сохранить очередь в плейлист'} disabled={!shelves.ready||shelves.saving} onclick={()=>createPlaylist(player.ordered,'Из очереди')}><ListPlus /></button>
-          {/if}
-        </div>
-      </div>
-    {:else if index}
+{/snippet}
+
+{#snippet catalogBar()}
+  <div class="libraryHead">
+      <h2>Плейлисты <span class="count">{cards.length}</span></h2>
+      {@render actions()}
       <div class="catalogTools">
         <label class="sortField">
           <SortIcon />
@@ -164,6 +120,35 @@
           {/each}
         </div>
       </div>
+  </div>
+{/snippet}
+
+<section class={['library',{index,creating:tab==='create'}]} aria-label="Медиатека">
+  {#if tab!=='playlists'}
+  <div class={['libraryBar',{queueBar:tab==='queue'}]}>
+    <button class="minor back" aria-label="Все плейлисты" title="Все плейлисты · Esc" onclick={()=>openPlaylists()}>
+      <ArrowLeft />{#if tab==='tracks'||tab==='favorites'}Плейлисты{/if}
+    </button>
+    {#if tab==='queue'||tab==='create'||tab==='import'}
+      <h2 id={tab==='create'?'library-create':undefined}>{title}</h2>
+    {/if}
+    {#if tab==='queue'}
+      <div class="queueTools">
+        <small class="totals">{trackCount(player.queue.length)}{#if remaining}<span> · далее {remaining}</span>{/if}</small>
+        {#if player.queueSource}
+          <span class="queueOrigin" title={player.queueSource.title}><ListMusic /><strong dir="auto">{player.queueSource.title}</strong>
+            {#if player.manual.length}<span>Вручную: {player.manual.length}</span>{/if}
+          </span>
+        {/if}
+        <div class="queueActions">
+          <button class="icon" title="Изменить оформление очереди" aria-label="Изменить оформление очереди" disabled={!shelves.ready||shelves.saving} onclick={()=>shelves.customize('system:queue','Очередь',queueArt?.artwork)}><Pencil /></button>
+          {#if player.current}<button class="minor jump" aria-label="К текущему" title="К текущему" onclick={jump}><AudioLines /><span>К текущему</span></button>{/if}
+          {#if player.queue.length}
+            {#if !player.searchQueue}<button class="icon" aria-label="Перемешать очередь" title="Перемешать очередь" aria-pressed={player.shuffle} onclick={()=>player.shuffle=!player.shuffle}><Shuffle /></button>{/if}
+            <button class="icon" aria-label={shelves.draft?'Добавить очередь в черновик':'Сохранить очередь в плейлист'} title={shelves.draft?'Добавить очередь в черновик':'Сохранить очередь в плейлист'} disabled={!shelves.ready||shelves.saving} onclick={()=>createPlaylist(player.ordered,'Из очереди')}><ListPlus /></button>
+          {/if}
+        </div>
+      </div>
     {:else if tab==='tracks'}
       <button class="minor filter" aria-pressed={!offlineOnly} onclick={toggleOffline}>
         {#if offlineOnly}<ListMusic />Все треки · {player.songs.length}{:else}<Download />{downloadsTitle} · {player.offline.size}{/if}
@@ -173,8 +158,10 @@
     {:else if tab==='import'}
       <button class="minor" onclick={downloads}><Download />{downloadsTitle}</button>
     {/if}
+    {@render actions()}
   </div>
-  <div id="library-content" role="tabpanel" aria-labelledby="library-{active}" tabindex="0">
+  {/if}
+  <div id="library-content" role="region" aria-label={tab==='playlists' ? store.current?.title ?? store.personal?.title ?? title : title}>
     {#key tab}
       <div class="panel">
         {#if tab==='queue'}
@@ -190,29 +177,22 @@
           {#if shelves.draft}<PlaylistEditor {player} open={openPlaylists} {createPlaylist} inline={shelves.draft} />{/if}
         {:else if tab==='playlists'}
           {#key store.selected}
-            {#if feed}
-              <MixPage {feed} {main} {player} back={()=>openPlaylists()} {musicRow} from="Все плейлисты" />
-            {:else}
-              <PlaylistShelf {player} {cards} {openPlaylists} {rows} {musicRow} {select} />
-            {/if}
+            <PlaylistShelf {player} {cards} {openPlaylists} {rows} {musicRow} {select} {catalogBar} />
           {/key}
         {:else if tab==='import'}
-          <button class="minor return" onclick={()=>openPlaylists()}><ArrowLeft />Все плейлисты</button>
           <PlaylistImport {player} open={()=>openPlaylists(store.selected)} />
           <ImportPanel {player} {rows} {downloads} {openPlaylists} />
         {:else}
-          {const title=$derived(tab==='favorites'?'Любимые':offlineOnly?downloadsTitle:'Все треки')}
           <div class="collectionHeading">
-            <button class="icon" aria-label="Все плейлисты" title="Все плейлисты" onclick={()=>openPlaylists()}><ArrowLeft /></button>
             <h2>{title} <span class="count">{songs.length}</span></h2>
             {#if systemKey==='system:tracks' && songs.length}
               <button class="icon refreshFiles" title="Обновить теги файлов" aria-label="Обновить теги файлов" disabled={player.files.busy} onclick={()=>player.files.scan(player.offline,true)}><Refresh class={player.files.busy?'spin':''} /></button>
             {/if}
             {#if systemKey}
-              <button class="icon" title={pinned>=0?'Открепить':'Закрепить'} aria-label={pinned>=0?'Открепить':'Закрепить'} aria-pressed={pinned>=0} disabled={!shelves.ready||shelves.saving} onclick={()=>shelves.pin(systemKey)}>
-                {#if pinned>=0}<PinOff />{:else}<Pin />{/if}
+              <button class="icon" {...shelves.pinControl(systemKey)} aria-label={pinned?'Открепить':'Закрепить'}>
+                {#if pinned}<PinOff />{:else}<Pin />{/if}
               </button>
-              <button class="icon" title="Изменить оформление" aria-label="Изменить оформление" disabled={!shelves.ready||shelves.saving} onclick={()=>shelves.customize(systemKey,title,systemCover(tab==='favorites'))}><Pencil /></button>
+              <button class="icon" title="Изменить оформление" aria-label="Изменить оформление" disabled={!shelves.ready||shelves.saving} onclick={()=>shelves.customize(systemKey,title,systemCover(player,tab==='favorites'))}><Pencil /></button>
             {/if}
             {#if songs.length}
               <div class="listenActions">
@@ -267,15 +247,24 @@
   .library{--library-gap:clamp(12px,min(1.7vw,2.5vh),30px);--library-ink:var(--accent-ink);--library-mark:var(--accent)}
   .library:is(.index,.creating){height:100%;display:flex;flex-direction:column}.library:is(.index,.creating) :is(#library-content,.panel){flex:1;min-height:0;display:flex;flex-direction:column}
   .libraryHead,.headActions,.libraryBar,.queueTools,.queueActions,.queueOrigin,.catalogTools,.modes,.collectionHeading{display:flex;align-items:center}
-  .libraryHead{justify-content:space-between;min-height:4rem;gap:1rem;flex:none}
-  h1{font-size:clamp(2.15rem,3.6vw,3.5rem);letter-spacing:-.065em;line-height:1.12;font-weight:800}
+  .libraryHead{gap:.85rem;flex:none;padding:clamp(.25rem,1vh,1rem) .2rem 0;flex-wrap:wrap}
+  .libraryHead h2,.libraryBar h2{white-space:nowrap}
+  .libraryHead h2{font-size:clamp(1.5rem,2.1vw,1.92rem)}
+  .libraryHead .catalogTools,.libraryBar .headActions{margin-left:auto}
+  .headActions{flex:none}
   .headActions,.catalogTools,.collectionHeading{gap:.7rem}.headActions button,.collectionHeading .solid{height:2.8rem;border-radius:4rem;padding-inline:1.2rem;font-size:.92rem;font-weight:720}
   .headActions :global(svg),.collectionHeading :global(svg){width:1.18rem}.addMusic,.queueActions .icon,.modes,.collectionHeading>.icon{background:var(--tint)}.addMusic:hover{background:var(--accent-soft)}
-  .libraryBar{flex:none;position:sticky;top:0;z-index:2;container-type:scroll-state;gap:1.5rem;justify-content:space-between;height:3.7rem;margin:.5rem 0 var(--library-gap)}
+  .libraryBar{flex:none;position:sticky;top:0;z-index:2;container-type:scroll-state;gap:1.15rem;min-height:3.7rem;margin:0 0 var(--library-gap)}
+  .back{height:2.65rem;min-width:2.65rem;border-radius:2rem;gap:.42rem;background:var(--tint);padding-inline:.7rem}
+  .back:hover{background:var(--accent-soft)}.back:enabled:hover :global(svg){transform:translateX(-2px)}
+  .libraryBar .headActions button{height:2.55rem}
+  .queueBar .headActions button{width:2.55rem;padding:0}
+  .queueBar .headActions span{display:none}
+  .queueBar .headActions{border-left:1px solid var(--rule);padding-left:1rem}
   .libraryBar::before{content:'';position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:var(--panel-radius);background:var(--library-surface,var(--card));box-shadow:var(--panel-shadow);backdrop-filter:var(--library-filter,none)}
-  @container scroll-state(stuck: top){.libraryBar :global(.libraryTabs){padding-left:1rem}.libraryBar> :last-child{margin-right:.65rem}}
+  @container scroll-state(stuck: top){.libraryBar .back{margin-left:.65rem}.libraryBar> :last-child{margin-right:.65rem}}
   @container scroll-state(stuck: none){.libraryBar::before{content:none}.libraryBar::after{content:'';position:absolute;inset:100% 0 auto;height:1px;background:var(--rule);pointer-events:none}}
-  .libraryBar>.minor,.catalogTools,.queueActions{flex:none}.withPins .queueTools{flex:0 1 auto;max-width:43%}.withPins .totals{display:none}
+  .libraryBar>.minor,.catalogTools,.queueActions{flex:none}
   .queueTools,.queueOrigin{min-width:0;gap:.7rem}.queueTools{flex:1}.totals,.queueOrigin{font-size:.88rem;color:var(--muted);white-space:nowrap}
   .queueOrigin{background:var(--tint);border-radius:4rem;padding:.45rem .8rem;gap:.45rem}.queueOrigin strong{overflow:hidden;text-overflow:ellipsis}.queueOrigin span{padding-left:.5rem;border-left:1px solid var(--rule)}
   .queueActions{margin-left:auto;gap:.54rem}.queueActions .icon{width:2.55rem;height:2.55rem}.queueActions .minor{padding-inline:.35rem}
@@ -297,17 +286,18 @@
     option:not(:checked) :global(.selectionCheck){display:none}
     option:checked{color:var(--accent-ink);background:var(--accent-soft)}option:is(:hover,:focus-visible){background:var(--tint);outline:none}
   }
-  .return{margin-block:.3rem 1rem}.collectionHeading{margin-bottom:var(--library-gap)}.listenActions{display:flex;gap:.65rem;margin-left:auto}
+  .collectionHeading{margin-bottom:var(--library-gap);flex-wrap:wrap}.listenActions{display:flex;gap:.65rem;margin-left:auto}
   .systemInfo{display:flex;gap:1rem;align-items:center;margin-bottom:var(--library-gap)}.systemInfo img{width:6rem;aspect-ratio:1;border-radius:var(--round)}.systemInfo div{min-width:0}
-  .library:not(.index,.creating) .panel :global(.track),.library:not(.index,.creating) .panel :global(button){scroll-margin-top:4.5rem}.panel :global(.track:first-child){border-top-color:transparent}
-  .panel :global(.track.current){background:color-mix(in srgb,var(--library-mark) 13%,transparent);border-radius:var(--track-radius,12px);border-color:transparent;box-shadow:inset 3px 0 var(--library-mark)}
-  .panel :global(.track.current + .track){border-top-color:transparent}.panel :global(.num){display:grid;place-items:center}
+  .library:not(.creating) .libraryBar + #library-content .panel :global(:is(.track,button)){scroll-margin-top:4.5rem}.panel :global(.track:first-child){border-top-color:transparent}
+  .libraryBar + #library-content .panel :global(.track.current){background:color-mix(in srgb,var(--library-mark) 13%,transparent);border-radius:var(--track-radius,12px);border-color:transparent;box-shadow:inset 3px 0 var(--library-mark)}
+  .libraryBar + #library-content .panel :global(.track.current + .track){border-top-color:transparent}.panel :global(.num){display:grid;place-items:center}
   .panel :global(.track.current :is(.trackName strong,.num,.queueState)){color:var(--library-ink)}
   .empty{margin:clamp(16px,5vh,60px) auto}.empty h2{font-size:1.45rem}.empty p{margin:6px auto 13px}
-  [role=tabpanel]:focus-visible{outline:2px solid var(--library-ink);outline-offset:2px}
   @media(max-width:1100px){.totals:has(+.queueOrigin) span{display:none}.libraryBar{gap:1rem}}
   @media(max-width:940px){.totals:has(+.queueOrigin),.jump span{display:none}.queueActions .jump{width:2.1rem}.headActions button{padding-inline:1rem}.catalogTools{gap:.45rem}.modes button{padding-inline:.6rem}}
-  @media(max-width:780px){.addMusic span{display:none}.headActions .addMusic{padding:0;width:2.8rem}.queueTools,.queueActions{gap:.35rem}.queueOrigin{font-size:.82rem}.totals span{display:none}}
-  @media(max-width:790px){.withPins .queueOrigin span,.sortField > :global(svg:first-child){display:none}select{padding-left:.9rem}.libraryBar{gap:.7rem}}
-  @media(max-height:650px){.libraryHead{min-height:3.1rem}.headActions button{height:2.55rem}.libraryBar{height:3.2rem;margin-top:.25rem}.library{--library-gap:10px}}
+  @media(max-width:900px){.addMusic span{display:none}.headActions .addMusic{padding:0;width:2.7rem}.libraryHead{gap:.65rem}}
+  @media(max-width:780px){.queueTools,.queueActions{gap:.35rem}.queueOrigin{font-size:.82rem}.totals span{display:none}.queueBar .headActions{padding-left:.6rem;gap:.4rem}}
+  @media(max-width:790px){.queueOrigin span,.sortField > :global(svg:first-child){display:none}select{padding-left:.9rem}.libraryBar{gap:.7rem}}
+  @media(max-height:650px){.libraryHead{padding-top:.2rem}.headActions button{height:2.55rem}.libraryBar{min-height:3.2rem}.library{--library-gap:10px}}
+  @media(max-width:660px){.libraryBar .headActions .create{width:2.55rem;padding:0}.libraryBar .create span{display:none}.libraryBar{gap:.45rem;flex-wrap:wrap}}
 </style>

@@ -38,6 +38,7 @@ pub struct User {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
+#[derive(Default)]
 pub struct TrackInfo {
     pub id: u64,
     pub title: String,
@@ -55,21 +56,6 @@ pub struct TrackInfo {
     pub media: Option<Media>,
 }
 
-impl Default for TrackInfo {
-    fn default() -> Self {
-        Self {
-            id: 0,
-            title: String::new(),
-            permalink_url: String::new(),
-            duration: 0,
-            downloadable: false,
-            policy: String::new(),
-            user: None,
-            media: None,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Media {
@@ -79,6 +65,7 @@ pub struct Media {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
+#[derive(Default)]
 pub struct Playlist {
     pub id: u64,
     pub title: String,
@@ -86,17 +73,6 @@ pub struct Playlist {
     pub permalink_url: String,
     #[serde(default)]
     pub tracks: Vec<serde_json::Value>,
-}
-
-impl Default for Playlist {
-    fn default() -> Self {
-        Self {
-            id: 0,
-            title: String::new(),
-            permalink_url: String::new(),
-            tracks: Vec::new(),
-        }
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -118,9 +94,9 @@ pub fn parse_resource(value: serde_json::Value) -> crate::Result<Resource> {
         "track" => serde_json::from_value(value)
             .map(Resource::Track)
             .map_err(crate::Error::Json),
-        "playlist" | "set" => {
-            serde_json::from_value(value).map(Resource::Playlist).map_err(crate::Error::Json)
-        }
+        "playlist" | "set" => serde_json::from_value(value)
+            .map(Resource::Playlist)
+            .map_err(crate::Error::Json),
         "user" => {
             let id = value.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
             let username = value

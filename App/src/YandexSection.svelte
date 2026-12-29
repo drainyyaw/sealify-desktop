@@ -47,7 +47,7 @@
 {#if yandex.username && !yandex.musicAccess}
   <small>Яндекс ID подтверждает профиль. Доступ к музыке и подписке определяет плеер Яндекса.</small>
 {:else if yandex.username && yandex.musicAccess}
-  <small>Кнопка «Скачать» есть в поиске и в нижнем плеере. Сохранённые треки появятся в «Медиатека → Все плейлисты → {downloadsTitle}».</small>
+  <small>Кнопка «Скачать» есть в поиске и в нижнем плеере. Сохранённые треки появятся в «Медиатека → {downloadsTitle}».</small>
   <div class="yandexDownload">
     <label>Ссылка на альбом или трек
       <input type="text" bind:value={downloadUrl} disabled={downloading} placeholder="https://music.yandex.ru/album/33010065" />

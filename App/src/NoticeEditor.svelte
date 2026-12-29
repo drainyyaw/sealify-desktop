@@ -24,6 +24,8 @@
     const song=player.current;
     const color=(song && preferences.noticeColor(song.id))??preferences.value.accent??(song?'#ff7549':card.color);
     return {...card,options:previewOptions,color,manual:preferences.accent,speed:prefersReducedMotion.current?0:preferences.value.animationSpeed,
+      material:preferences.noticeMaterial,palette:song && preferences.noticePalette(song.id),
+      fallbackArtwork:song?.embeddedArtwork!==song?.artwork ? song?.embeddedArtwork : undefined,
       ...(song?{id:song.id,artwork:song.artwork,title:song.title,artist:song.artist,duration:player.duration,demo:false}:{})};
   });
   let preview:HTMLDivElement;

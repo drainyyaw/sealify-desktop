@@ -69,6 +69,10 @@ pub struct Record {
     pub artist: String,
     pub duration_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub plays: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub popularity: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub album_title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub album_position: Option<[usize; 2]>,

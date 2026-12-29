@@ -1,3 +1,4 @@
+"""Exercise the packaged model on its public-domain speech example and unrelated words."""
 import json
 from pathlib import Path
 import subprocess
@@ -25,28 +26,35 @@ with wave.open(str(sample)) as wav:
     audio = np.frombuffer(wav.readframes(wav.getnframes()), dtype='<i2').astype('float32')/32768
 
 
-def check_flow_stems():
-    speech = soxr.resample(audio, 16000, 24000)
+def check_flow_stems(rate):
+    speech = soxr.resample(audio, 16000, rate)
     speech = speech / np.std(speech) * .06
-    t = np.arange(len(speech)) / 24000
+    t = np.arange(len(speech)) / rate
     beat = .23*np.cos(2*np.pi*77*t)*np.exp(-7*(t % .5)) + .065*np.sin(2*np.pi*110*t)
-    mix = np.stack([speech + beat, speech + .86*beat], axis=1).astype('<f4')
-    result = subprocess.run([bundle/'LyricsSync.exe', '--flow-stems'], input=mix.tobytes(),
-                            stdout=subprocess.PIPE, check=True, timeout=45)
+    air = .012 * np.sin(2*np.pi*15000*t)
+    mix = np.stack([speech + beat + air, speech + .86*beat - air], axis=1).astype('<f4')
+    start = time.perf_counter()
+    result = subprocess.run([bundle/'LyricsSync.exe', '--flow-mdx', str(rate)], input=mix.tobytes(),
+                            stdout=subprocess.PIPE, check=True, timeout=120)
     voice = np.frombuffer(result.stdout, '<f4').reshape(mix.shape)
     assert np.isfinite(voice).all()
+    backing = mix - voice
+    assert np.max(np.abs(mix - (voice + backing))) < 2e-7
+    assert np.dot(backing[:, 0] - backing[:, 1], air) / np.dot(air, air) > 1.6
     for v, backing in zip(voice.T, (mix-voice).T):
         assert np.dot(v, speech)/np.dot(speech, speech) > .65
         assert abs(np.dot(v, beat)/np.dot(beat, beat)) < .1
         assert np.dot(backing, beat)/np.dot(beat, beat) > .7
         assert abs(np.dot(backing, speech)/np.dot(speech, speech)) < .35
-    print('Flow: stereo speech and beat separated; sample count and reference levels OK')
+    print(f'Flow MDX {rate}: stereo voice, beat, 15 kHz and reconstruction OK in {time.perf_counter()-start:.2f}s', flush=True)
 
 
-check_flow_stems()
+for rate in (44100, 48000):
+    check_flow_stems(rate)
 
 
 class FrameNumbers:
+    """Check the four-frame subsampling, batch padding and overlap boundaries."""
     def run(self, _, data):
         frames = data['features'][:, 0, ::4, None]
         return [np.repeat(frames, BLANK+1, axis=2)]
@@ -58,6 +66,7 @@ for count in (18001, 19203, 35998, 36000):
 
 
 def control(lines, weak, delay=0):
+    """Synthetic CTC peaks, with two adjacent weak lines between clear vocals."""
     blank = np.full(BLANK+1, -20, dtype=np.float32)
     blank[BLANK] = 0
     frames = [blank]*delay

@@ -21,6 +21,7 @@ enum Tone {
 enum CoverAccent {
     Palette,
     Artwork,
+    Material,
     #[default]
     #[serde(other)]
     Off,
@@ -33,6 +34,38 @@ impl CoverAccent {
 }
 
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+struct MaterialSettings {
+    saturation: i32,
+    background_strength: i32,
+    transition_ms: i32,
+    tint_glass: bool,
+    tint_notifications: bool,
+    tint_waveform: bool,
+}
+
+impl Default for MaterialSettings {
+    fn default() -> Self {
+        Self {
+            saturation: 100,
+            background_strength: 60,
+            transition_ms: 600,
+            tint_glass: true,
+            tint_notifications: true,
+            tint_waveform: true,
+        }
+    }
+}
+
+impl MaterialSettings {
+    fn valid(&self) -> bool {
+        (0..=150).contains(&self.saturation)
+            && (0..=100).contains(&self.background_strength)
+            && (0..=2000).contains(&self.transition_ms)
+    }
+}
+
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
 #[serde(default)]
 struct Glass {
     enabled: bool,
@@ -41,6 +74,8 @@ struct Glass {
     cover_background: bool,
     #[serde(rename = "coverAccent", skip_serializing_if = "CoverAccent::is_off")]
     cover_accent: CoverAccent,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    material: Option<MaterialSettings>,
     transparency: u8,
     blur: u8,
     shine: u8,
@@ -54,6 +89,7 @@ impl Default for Glass {
             tone: Tone::Milk,
             cover_background: false,
             cover_accent: CoverAccent::Off,
+            material: None,
             transparency: 3,
             blur: 0,
             shine: 34,
@@ -64,7 +100,11 @@ impl Default for Glass {
 
 impl Glass {
     fn valid(&self) -> bool {
-        self.transparency <= 60 && self.blur <= 36 && self.shine <= 100 && self.radius <= 28
+        self.transparency <= 60
+            && self.blur <= 36
+            && self.shine <= 100
+            && self.radius <= 28
+            && self.material.as_ref().is_none_or(MaterialSettings::valid)
     }
 }
 
@@ -211,6 +251,9 @@ impl Default for TrackNotice {
 
 impl TrackNotice {
     fn migrate(mut self) -> Self {
+        if self.cover_accent == CoverAccent::Material {
+            self.cover_accent = CoverAccent::Off;
+        }
         if matches!(self.mode.as_str(), "auto" | "window") {
             self.mode = "desktop".into();
         }
@@ -226,6 +269,7 @@ impl TrackNotice {
     fn valid(&self) -> bool {
         let effects = ["mist", "cascade", "sleeve", "top", "side", "off"];
         matches!(self.mode.as_str(), "always" | "desktop" | "off")
+            && self.cover_accent != CoverAccent::Material
             && crate::notice::valid_scale(self.scale)
             && matches!(self.look.as_str(), "vinyl" | "poster")
             && self.vinyl.valid()
@@ -301,7 +345,11 @@ pub struct Preferences {
         skip_serializing_if = "std::ops::Not::not"
     )]
     disable_failover: bool,
-    #[serde(default,rename="disableFileMatching",skip_serializing_if="std::ops::Not::not")]
+    #[serde(
+        default,
+        rename = "disableFileMatching",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
     disable_file_matching: bool,
     #[serde(
         default,
@@ -352,6 +400,7 @@ fn load(path: &Path) -> Result<Preferences, &'static str> {
     if !saved.equalizer.valid() {
         return Err(READ_ERROR);
     }
+    saved.glass.material = saved.glass.material.filter(MaterialSettings::valid);
     if !saved.glass.valid() {
         saved.glass = Glass::default();
     }
@@ -637,7 +686,7 @@ mod tests {
 
     #[test]
     fn cover_accent_is_opt_in_and_independent_of_the_saved_color() {
-        for mode in ["palette", "artwork", "off", "unknown"] {
+        for mode in ["palette", "artwork", "material", "off", "unknown"] {
             let mut data = serde_json::to_value(Preferences::default()).unwrap();
             data["accent"] = "#317fd5".into();
             data["glass"]["coverAccent"] = mode.into();
@@ -645,12 +694,48 @@ mod tests {
             let saved = serde_json::to_value(restored).unwrap();
             assert_eq!(saved["accent"], "#317fd5");
             assert_eq!(saved["glass"]["coverBackground"], false);
-            if matches!(mode, "palette" | "artwork") {
+            if matches!(mode, "palette" | "artwork" | "material") {
                 assert_eq!(saved["glass"]["coverAccent"], mode);
             } else {
                 assert!(saved["glass"].get("coverAccent").is_none());
             }
         }
+    }
+
+    #[test]
+    fn material_controls_round_trip_and_invalid_values_leave_glass_intact() {
+        let path = std::env::temp_dir().join(format!(
+            "sealify-material-{}.json",
+            getrandom::u64().unwrap()
+        ));
+        let mut data = serde_json::to_value(Preferences::default()).unwrap();
+        assert!(data["glass"].get("material").is_none());
+        data["glass"]["tone"] = "dark".into();
+        data["glass"]["coverBackground"] = true.into();
+        data["glass"]["coverAccent"] = "material".into();
+        data["glass"]["material"] = serde_json::json!({
+            "saturation":150, "backgroundStrength":0, "transitionMs":2000,
+            "tintGlass":false, "tintNotifications":true, "tintWaveform":false
+        });
+        let value: Preferences = serde_json::from_value(data.clone()).unwrap();
+        assert!(value.glass.valid());
+        assert_eq!(serde_json::to_value(value).unwrap(), data);
+        for (name, bad) in [
+            ("saturation", 151),
+            ("backgroundStrength", -1),
+            ("transitionMs", 2001),
+        ] {
+            let mut invalid = data.clone();
+            invalid["glass"]["material"][name] = bad.into();
+            let prefs: Preferences = serde_json::from_value(invalid).unwrap();
+            assert!(!prefs.glass.valid());
+            storage::write(&path, &serde_json::to_vec(&prefs).unwrap()).unwrap();
+            let restored = load(&path).unwrap();
+            assert_eq!(restored.glass.tone, Tone::Dark);
+            assert_eq!(restored.glass.cover_accent, CoverAccent::Material);
+            assert!(restored.glass.material.is_none());
+        }
+        storage::forget(&path).unwrap();
     }
 
     #[test]

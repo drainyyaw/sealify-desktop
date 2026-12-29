@@ -1,56 +1,41 @@
+//! Mono 16 kHz. YAMNet blocks 1–6, exported by App/scripts/yamnet.py.
+//! TensorFlow Authors, Apache-2.0; see Docs/YAMNet-License.txt.
 use serde::Serialize;
 use std::{f32::consts::TAU, sync::OnceLock};
+use symphonia_core::dsp::{complex::Complex, fft::Fft};
 
-pub fn resample(input: &[f32], rate: u32) -> Vec<f32> {
-    if rate == 16000 {
-        return input.to_vec();
-    }
-    let step = rate as f64 / 16000.;
-    (0..(input.len() as f64 / step) as usize)
-        .map(|i| {
-            let start = i as f64 * step;
-            let j = start as usize;
-            if step < 1. {
-                let next = input.get(j + 1).copied().unwrap_or(input[j]);
-                return input[j] + (next - input[j]) * start.fract() as f32;
-            }
-            let end = start + step;
-            let mut sum = 0.;
-            for k in j..(end.ceil() as usize).min(input.len()) {
-                let width = end.min((k + 1) as f64) - start.max(k as f64);
-                sum += input[k] * width as f32;
-            }
-            sum / step as f32
-        })
-        .collect()
+struct Spectrum {
+    fft: Fft,
+    window: Vec<f32>,
+    bins: Vec<Complex>,
+    magnitudes: Vec<f32>,
 }
 
-fn spectrum(frame: &[f32], size: usize) -> Vec<f32> {
-    let mut bins = vec![(0., 0.); size];
-    for (i, &x) in frame.iter().enumerate() {
-        let rev = i.reverse_bits() >> (usize::BITS - size.ilog2());
-        bins[rev].0 = x * (0.5 - 0.5 * (TAU * i as f32 / frame.len() as f32).cos());
-    }
-    let mut half = 1;
-    while half < size {
-        let (sin, cos) = (-TAU / (2 * half) as f32).sin_cos();
-        for part in bins.chunks_exact_mut(2 * half) {
-            let (mut re, mut im) = (1., 0.);
-            for j in 0..half {
-                let (a, b) = part[j];
-                let (c, d) = part[j + half];
-                let (u, v) = (c * re - d * im, c * im + d * re);
-                part[j] = (a + u, b + v);
-                part[j + half] = (a - u, b - v);
-                (re, im) = (re * cos - im * sin, re * sin + im * cos);
-            }
+impl Spectrum {
+    fn new(frame_len: usize, size: usize) -> Self {
+        let window = (0..frame_len)
+            .map(|i| 0.5 - 0.5 * (TAU * i as f32 / frame_len as f32).cos())
+            .collect();
+        Self {
+            fft: Fft::new(size),
+            window,
+            bins: vec![Complex::default(); size],
+            magnitudes: vec![0.; size / 2 + 1],
         }
-        half *= 2;
     }
-    bins[..=size / 2]
-        .iter()
-        .map(|(x, y)| (x * x + y * y).sqrt())
-        .collect()
+
+    fn measure(&mut self, frame: &[f32]) -> &[f32] {
+        debug_assert_eq!(frame.len(), self.window.len());
+        for ((bin, x), w) in self.bins.iter_mut().zip(frame).zip(&self.window) {
+            *bin = Complex::new(x * w, 0.);
+        }
+        self.bins[frame.len()..].fill(Complex::default());
+        self.fft.fft_inplace(&mut self.bins);
+        for (mag, bin) in self.magnitudes.iter_mut().zip(&self.bins) {
+            *mag = (bin.re * bin.re + bin.im * bin.im).sqrt();
+        }
+        &self.magnitudes
+    }
 }
 
 fn normalize(v: &mut [f32]) -> bool {
@@ -107,10 +92,11 @@ fn key(chroma: &[f32; 12]) -> Option<usize> {
 }
 
 pub(super) fn harmony(samples: &[f32]) -> Option<Harmony> {
+    let mut spectrum = Spectrum::new(4096, 4096);
     let (mut chroma, mut bass, mut intervals) = ([0.; 12], [0.; 12], [0.; 12]);
     let mut last: Option<usize> = None;
     for frame in samples.windows(4096).step_by(3200) {
-        let mag = spectrum(frame, 4096);
+        let mag = spectrum.measure(frame);
         let max = mag[10..520].iter().copied().fold(0., f32::max);
         if max < 0.1 {
             continue;
@@ -157,12 +143,12 @@ pub(super) fn harmony(samples: &[f32]) -> Option<Harmony> {
     })
 }
 
-fn mel_patch(samples: &[f32]) -> Vec<f32> {
+fn mel_patch(samples: &[f32], spectrum: &mut Spectrum) -> Vec<f32> {
     let mel = |hz: f32| (1. + hz / 700.).ln();
     let mut patch = Vec::with_capacity(96 * 64);
     for frame in samples.windows(400).step_by(160).take(96) {
         let mut bands = [0.; 64];
-        for (i, x) in spectrum(frame, 512).into_iter().enumerate().skip(1) {
+        for (i, &x) in spectrum.measure(frame).iter().enumerate().skip(1) {
             let u = 65. * (mel(i as f32 * 31.25) - mel(125.)) / (mel(7500.) - mel(125.)) - 1.;
             let lower = u.floor() as i32;
             for k in [lower, lower + 1] {
@@ -252,14 +238,15 @@ pub(super) fn embedding(samples: &[f32]) -> Option<Vec<f32>> {
         return None;
     }
     let mut result = vec![0.; 256];
+    let mut spectrum = Spectrum::new(400, 512);
     for part in 0..3 {
         let start = (samples.len() - PATCH) * (1 + 2 * part) / 6;
         let frame = &samples[start..start + PATCH];
         if frame.iter().all(|x| x.abs() < 0.001) {
             continue;
         }
-        let values = encode(mel_patch(frame));
-        for row in values.chunks_exact(256) {
+        let values = encode(mel_patch(frame, &mut spectrum));
+        for row in values.as_chunks::<256>().0 {
             for (x, &v) in result.iter_mut().zip(row) {
                 *x += v;
             }
@@ -271,6 +258,34 @@ pub(super) fn embedding(samples: &[f32]) -> Option<Vec<f32>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn periodic_hann_fft_matches_reference_and_clears_padding() {
+        for (len, size) in [(400, 512), (4096, 4096)] {
+            let mut spectrum = Spectrum::new(len, size);
+            let frame: Vec<_> = (0..len)
+                .map(|i| 0.25 + (TAU * i as f32 * 37. / size as f32).sin())
+                .collect();
+            let mag = spectrum.measure(&frame);
+            assert_eq!(mag.len(), size / 2 + 1);
+            for k in [0, 1, 36, 37, 38, 50, size / 2] {
+                let (mut re, mut im) = (0., 0.);
+                for (i, &x) in frame.iter().enumerate() {
+                    let phase = std::f64::consts::TAU * i as f64;
+                    let v = f64::from(x) * (0.5 - 0.5 * (phase / len as f64).cos());
+                    let (s, c) = (phase * k as f64 / size as f64).sin_cos();
+                    re += v * c;
+                    im -= v * s;
+                }
+                assert!(
+                    (f64::from(mag[k]) - re.hypot(im)).abs() < 0.001,
+                    "{size}:{k}"
+                );
+            }
+            assert!(spectrum.measure(&vec![0.; len]).iter().all(|&m| m == 0.));
+        }
+    }
+
     #[test]
     fn matches_unfolded_yamnet_reference() {
         let signal: Vec<_> = (0..15600)

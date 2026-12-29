@@ -2,8 +2,9 @@
   import { untrack } from 'svelte';
   import { Tween } from 'svelte/motion';
   import { quadOut } from 'svelte/easing';
-  import { accentPalette, coverAccent, defaultAccent, interpolateAccent, type Shade } from './Accent';
-  import { sampleCover } from './CoverColors';
+  import { accentPalette, coverAccent, defaultAccent, interpolateAccent, themeDuration, type Shade } from './Accent';
+  import { coverTheme, sampleCover } from './CoverColors';
+  import { themeTween } from './Theme.svelte';
   import { innerHeight, innerWidth } from 'svelte/reactivity/window';
   import Pause from '@lucide/svelte/icons/pause';
   import Play from '@lucide/svelte/icons/play';
@@ -25,7 +26,8 @@
   const layout=$derived(data.options[look]);
   const serial=$derived(data.serial);
   const speed=$derived(data.speed);
-  const sync=$derived(data.options.coverAccent);
+  const material=$derived(data.material);
+  const sync=$derived(material ? undefined : data.options.coverAccent);
   const boxes=$derived(arrangement(data.options));
   const showTime=$derived(!data.options.hideTime && data.duration>0 && layout.buttons!=='under' && boxes.text.w>=100);
   const showArtist=$derived(!data.options.hideArtist && !!data.artist);
@@ -38,7 +40,7 @@
   let canvas=$state<HTMLCanvasElement>();
   let picture=$state<HTMLImageElement>();
   let demoShades=$state.raw<Shade[]>([]);
-  const demoArt=$derived(data.demo && sync ? data.artwork : undefined);
+  const demoArt=$derived(data.demo && (sync || material) ? data.artwork : undefined);
   $effect(()=>{
     const img=picture;
     if(!demoArt || !img){demoShades=[];return;}
@@ -51,7 +53,11 @@
   const target=$derived(sync && data.demo ? coverAccent(demoShades,sync,data.manual??defaultAccent)??data.color : data.color);
   const tint=new Tween<string>(untrack(()=>target),{easing:quadOut,interpolate:interpolateAccent});
   $effect(()=>{void tint.set(target,{duration:sync && speed ? 60000/speed : 0});});
-  const color=$derived(sync?accentPalette(tint.current,data.tone==='dark'||look==='poster').base:data.color);
+  const theme=themeTween(()=>data.demo && material
+    ? coverTheme(demoShades)?.(data.tone==='dark',material.saturation,material.backgroundStrength)
+    : data.palette,()=>data.manual??defaultAccent,()=>data.tone==='dark',()=>material ? themeDuration(material,speed) : 0);
+  const palette=$derived(material ? theme.current : undefined);
+  const color=$derived(palette?.base ?? (sync?accentPalette(tint.current,data.tone==='dark'||look==='poster').base:data.color));
   let title:HTMLSpanElement;
   let timer:HTMLDivElement;
   let closing=$state(false);
@@ -112,16 +118,18 @@
 
 <aside bind:this={card} class={['trackNotice',{sample,desktop:!sample,closing,pinned,still:!data.speed || sample,paused:!clock.playing}]}
   data-look={look} data-tone={data.tone} data-wave={data.options.showWave?layout.wave:'off'} data-buttons={layout.buttons} aria-label="Сейчас играет" aria-hidden={sample}
-  data-cover-accent={sync??'off'} style:width="{noticeSize[0]}px" style:height="{noticeSize[1]}px" style:--color={color} style:scale={displayScale}
+  data-cover-accent={material?'material':sync??'off'} style:width="{noticeSize[0]}px" style:height="{noticeSize[1]}px" style:--color={color} style:scale={displayScale}
+  style:--surface={palette?.card} style:--label={palette?.muted} style:--tone={palette?.ink} style:color={palette?.text}
+  style:--poster={palette?.poster} style:--poster-ink={palette?.posterInk}
   onpointerenter={hover} onpointerleave={hover} onfocusin={hover} onfocusout={()=>queueMicrotask(hover)}>
   <div class="face" bind:this={face}>
     {#if look==='poster'}
-      {#key data.artwork ?? data.id}<img class="backdrop" alt="" referrerpolicy="no-referrer" {...trackImage(data.id,data.artwork,'player')} />{/key}
+      {#key data.artwork ?? data.id}<img class="backdrop" alt="" referrerpolicy="no-referrer" {...trackImage(data.id,data.artwork,'player',data.fallbackArtwork)} />{/key}
     {/if}
     <div class="jacket" data-notice-piece="art" aria-hidden="true" style:left="{boxes.art.x}px" style:top="{boxes.art.y}px" style:--disc="{boxes.art.w-44}px">
       {#if look==='vinyl'}<div class="grooves"></div>{/if}
       <div class="cover" bind:this={sleeve}>
-        {#key data.artwork ?? data.id}<img bind:this={picture} alt="" referrerpolicy="no-referrer" {...trackImage(data.id,data.artwork,'player')} />{/key}
+        {#key data.artwork ?? data.id}<img bind:this={picture} alt="" referrerpolicy="no-referrer" {...trackImage(data.id,data.artwork,'player',data.fallbackArtwork)} />{/key}
       </div>
     </div>
     <div class={['info',{solo:!showArtist && !showTime,staticTitle:data.options.staticTitle}]} data-notice-piece="text" style={place(boxes.text)} role="status" aria-atomic="true" title="{data.title} · {data.artist}">
@@ -196,6 +204,10 @@
   .backdrop{position:absolute;inset:-8px;width:calc(100% + 16px);height:calc(100% + 16px);z-index:-2;filter:blur(5px) saturate(170%)}
   [data-look=poster] .face::before{background:linear-gradient(95deg,#100f1766,#120d1594 45%,#120d15c9)}
   [data-look=poster]:not([data-cover-accent=off]) .face::before{background:linear-gradient(95deg,color-mix(in srgb,var(--color) 32%,#100f17ad),#120d15cb)}
+  .trackNotice[data-cover-accent=material] .face{background-color:var(--surface)}
+  [data-cover-accent=material] .keys{color:var(--tone)}
+  [data-cover-accent=material][data-look=poster] .face{--tone:var(--poster-ink);background-color:var(--poster)}
+  [data-cover-accent=material][data-look=poster] .face::before{background:linear-gradient(95deg,color-mix(in srgb,var(--poster) 74%,transparent),color-mix(in srgb,var(--poster) 90%,transparent))}
   [data-look=poster] .jacket{width:58px;height:58px}
   [data-look=poster] .cover{border-radius:0;box-shadow:5px 0 12px #0002}
   [data-look=poster] .trackTitle{font-weight:625;letter-spacing:-.025em}

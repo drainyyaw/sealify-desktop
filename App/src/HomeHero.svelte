@@ -15,14 +15,14 @@
   import FolderPlus from '@lucide/svelte/icons/folder-plus';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import Search from '@lucide/svelte/icons/search';
-  import { artistOf, type Artist } from './Artists';
+  import { artistOf } from './Artists';
   import { artistLabel } from './UploadCredit';
   import type { HomeQuotes } from './HomeQuotes.svelte';
   import { lyricsQuery } from './Lyrics';
   import { art, type Session } from './Session.svelte';
 
-  let { player, showTracks, quotes }: {
-    player: Session; showTracks: (artist: Artist) => void; quotes: HomeQuotes;
+  let { player, openSearch, quotes }: {
+    player: Session; openSearch: () => void; quotes: HomeQuotes;
   } = $props();
   const line = $derived.by(()=>{
     const current=quotes.current;
@@ -35,6 +35,9 @@
   let hidden = $state(document.hidden);
   let hovered = $state(false);
   let focused = $state(false);
+  let labelWidth = $state(0);
+  let lyricWidth = $state(0);
+  let controlsWidth = $state(0);
 
   $effect(() => {
     if (hidden || hovered || focused) return;
@@ -50,17 +53,18 @@
   onpointerenter={() => hovered = true} onpointerleave={() => hovered = false}
   onfocusin={e => focused = e.target instanceof HTMLElement && e.target.matches(':focus-visible')}
   onfocusout={() => focused = false}>
-  <img class={['heroBg', {moving: player.playing && !hidden}]} src={art('Afterglow')} alt="" />
-  <div class="eyebrow">
+  <img class={['heroBg', {moving: player.playing && !hidden}]} src={art('HomeBubbles')} alt=""
+    style:--copy-width="{Math.max(labelWidth,lyricWidth,controlsWidth)}px" />
+  <div class="eyebrow" bind:clientWidth={labelWidth}>
     <AudioLines />
     {#key line}<span class="appear" title="{line.artist.name} · {line.song}">{artistLabel(line.artist.name,line.artist.handle)} <span class="dot">·</span> {line.song}</span>{/key}
   </div>
   <h1>sealify</h1>
-  <p class="lyric">
+  <p class="lyric" bind:clientWidth={lyricWidth}>
     {#key line}<span class="appear" dir="auto" lang={quotes.current ? undefined : 'en'}>{line.text}</span>{/key}
   </p>
-  <div class="heroButtons">
-    <button class="solid" title="Треки: {line.artist.name}" onclick={() => showTracks(line.artist)}><Search /> Найти треки</button>
+  <div class="heroButtons" bind:clientWidth={controlsWidth}>
+    <button class="solid" title="Поиск · Ctrl+K" onclick={openSearch}><Search /> Найти треки</button>
     <button class="icon refresh" title="Следующая строчка" aria-label="Следующая строчка" onclick={() => quotes.next()}>{#key line}<RefreshCw />{/key}</button>
     <button class="icon" title="Добавить файлы · Ctrl+O" aria-label="Выбрать музыку с компьютера" onclick={() => player.addFiles()}><FolderPlus /></button>
   </div>
@@ -77,6 +81,5 @@
   @keyframes turn{from{rotate:-135deg}}
   @media(max-width:900px){
     .lyric{max-width:53%;height:3em;display:flex;align-items:center}
-    .hero::before{background:linear-gradient(90deg,#fffaf4fa,#fffaf4e8 32%,#fffaf4ad 50%,transparent 68%)}
   }
 </style>

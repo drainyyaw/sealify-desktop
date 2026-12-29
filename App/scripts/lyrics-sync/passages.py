@@ -1,3 +1,4 @@
+"""Check for a returning vocal under a tempo change or a different mix."""
 import numpy as np
 from phrase import features as phrase_features, predict
 from phrase_weights import PHRASE
@@ -63,6 +64,7 @@ def trace_block(features, greedy, starts, ends, first, insert, prediction, speed
 
 
 def find_return(samples, passes, trace, lines):
+    """Propose at most one missing passage. The caller rechecks the full text."""
     starts, ends = trace['starts']//40, trace['ends']//40
     greedy = [p.argmax(1) for p in passes[:2]]
     targets = [j for j in range(3,len(lines)) if ends[j]-starts[j]>=145 and starts[j]-ends[j-1]>=15]
@@ -94,6 +96,7 @@ def find_return(samples, passes, trace, lines):
 
 
 def fading_return(samples, passes, trace, lines):
+    """A fading repeat may preserve the phrase rhythm but lose individual peaks."""
     starts, ends = trace['starts']//40, trace['ends']//40
     at = int(ends[-1])
     remaining = len(samples)//640-at

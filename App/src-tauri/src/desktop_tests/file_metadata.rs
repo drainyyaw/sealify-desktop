@@ -145,8 +145,8 @@ fn desktop_file_metadata() {
             )
             .await?;
             until(&window, "click(one('#library-playlists'))").await?;
-            until(&window, "one('[data-group=mine] .list img')?.naturalWidth>=256 && click(one('[data-group=mine] .list'))").await?;
-            until(&window, "document.querySelectorAll('.personal .track').length===10 && one('.personal .customCover')?.naturalWidth>=256 && click(one('.personal .back'))").await?;
+            until(&window, "one('[data-group=mine] .art img')?.naturalWidth>=256 && click(one('[data-group=mine] .list'))").await?;
+            until(&window, "document.querySelectorAll('.personal .track').length===10 && one('.personal .customCover')?.naturalWidth>=256 && !one('.libraryBar') && click(one('#library-playlists'))").await?;
             assert_eq!(shelves, fs::read(root.join("shelves.json")).unwrap());
             until(&window, "click(one('#library-tracks'))").await?;
             until(&window, indexed).await?;

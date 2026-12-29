@@ -2,6 +2,7 @@
   import Refresh from '@lucide/svelte/icons/refresh-cw';
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import PlatformLogo from './PlatformLogo.svelte';
+  import TagEditor from './TagEditor.svelte';
   import { services, sourceName, sourceOf } from './Catalog';
   import { matchRequest } from './FileMatching';
   import type { FileInfo } from './FileMetadata';
@@ -16,7 +17,7 @@
   const match=$derived(song.fileMatch);
   const status=$derived(links.status(song.id));
   const matching=$derived(status==='waiting' || status==='searching');
-  const eligible=$derived(song.local!==undefined && file && !!matchRequest(file,song.durationMs));
+  const eligible=$derived(song.local!==undefined && file && !file.edits && !!matchRequest(file,song.durationMs));
   const tags=$derived(file?.tags);
   const key=$derived(audio?.harmony?.key);
   const sound=$derived([song.format,tags?.sampleRate && `${tags.sampleRate/1000} кГц`,
@@ -25,7 +26,7 @@
   const fields:Record<string,string>={title:'Название',artist:'Исполнитель / канал',album:'Альбом',albumArtist:'Исполнитель альбома',
     composer:'Композитор',genre:'Жанр',date:'Дата',track:'Номер',label:'Издатель',isrc:'ISRC',bpm:'BPM',source:'URL',
     comment:'Комментарий',encoder:'Кодировщик',sampleRate:'Частота, Гц',channels:'Каналы'};
-  const entries=$derived(Object.entries(tags??{}).filter(([name,value])=>fields[name] && value!=null && value!==''));
+  const entries=$derived(Object.entries(file?.originalTags??{}).filter(([name,value])=>fields[name] && value!=null && value!==''));
   $effect(()=>{
     const profile=player.discoverySettings.profile('system:tracks');
     audio=undefined;
@@ -62,6 +63,9 @@
       {/if}
       <small>{sound}</small>
     </div>
+    {#if song.local!==undefined}
+      <TagEditor files={player.files} {song} {file} />
+    {/if}
     {#if eligible}
       <div class="recordingLinks" aria-label="Совпадения в каталогах" aria-busy={matching}>
         {#if match?.tracks.length}
@@ -91,7 +95,7 @@
     {/if}
     {#if entries.length}
       <details class="fileTags"><summary>Исходные теги</summary>
-        {#if match?.cover && song.embeddedArtwork}<img class="embeddedPreview" alt="Обложка из файла" src={song.embeddedArtwork} />{/if}
+        {#if (match?.cover || file.edits) && song.originalArtwork}<img class="embeddedPreview" alt="Обложка из файла" src={song.originalArtwork} />{/if}
         <dl>{#each entries as [name,value]}<div><dt>{fields[name]}</dt><dd dir="auto">{value}</dd></div>{/each}</dl>
       </details>
     {/if}

@@ -126,22 +126,11 @@ pub struct Prepared {
 
 impl Prepared {
     pub fn flow_clip(self) -> crate::Clip {
-        use crate::flow::{CLIP_MS, CLIP_RATE};
-        use rodio::{buffer::SamplesBuffer, source::UniformSourceIterator};
-        let channels = self.decoder.channels();
-        let rate = self.decoder.sample_rate();
-        let head = SamplesBuffer::new(
-            channels,
-            rate,
-            self.blocks.into_iter().flatten().collect::<Vec<_>>(),
-        );
-        let count = (CLIP_MS * u64::from(CLIP_RATE) * 2 / 1000) as usize;
-        let samples = UniformSourceIterator::new(head, 2, CLIP_RATE)
-            .chain(UniformSourceIterator::new(self.decoder, 2, CLIP_RATE))
-            .take(count)
-            .map(|s| if s.is_finite() { s.clamp(-1., 1.) } else { 0. })
-            .collect();
-        crate::Clip::new(samples)
+        let channels = self.decoder.channels().get();
+        let rate = self.decoder.sample_rate().get();
+        // Keep one clock across the preloaded head and remaining decoder packets.
+        let pcm = self.blocks.into_iter().flatten().chain(self.decoder);
+        crate::Clip::from_source(pcm, channels, rate)
     }
 
     pub fn open(path: &Path, offset: Duration) -> Result<Self, String> {
@@ -176,8 +165,8 @@ impl Prepared {
             .with_seekable(false)
             .build()
             .map_err(|_| "Не удалось открыть аудиопоток")?;
-        let channels = decoder.channels();
-        let rate = decoder.sample_rate();
+        let channels = decoder.channels().get();
+        let rate = decoder.sample_rate().get();
         if !(1..=8).contains(&channels) || !(8000..=192000).contains(&rate) {
             return Err("Неподдерживаемый формат потока".into());
         }
@@ -223,15 +212,20 @@ impl Prepared {
         offset: Duration,
         network: bool,
     ) -> Result<Self, String> {
-        let channels = usize::from(decoder.channels());
-        let frames = (decoder.sample_rate() as usize / 10).clamp(1, 16384);
-        if channels == 0 || channels > 32 || decoder.sample_rate() == 0 {
+        let channels = usize::from(decoder.channels().get());
+        let frames = (decoder.sample_rate().get() as usize / 10).clamp(1, 16384);
+        if channels > 32 {
             return Err("Неподдерживаемый формат аудио".into());
         }
         let mut track = Self {
             rhythm: None,
-            wave: network
-                .then(|| StreamWave::new(offset, decoder.sample_rate(), decoder.channels())),
+            wave: network.then(|| {
+                StreamWave::new(
+                    offset,
+                    decoder.sample_rate().get(),
+                    decoder.channels().get(),
+                )
+            }),
             decoder,
             blocks: Vec::new(),
             block_size: frames.min(16_384 / channels) * channels,
@@ -246,7 +240,8 @@ impl Prepared {
     }
 
     fn limit(&self, seconds: usize) -> usize {
-        let rate = self.decoder.sample_rate() as usize * self.decoder.channels() as usize;
+        let rate =
+            self.decoder.sample_rate().get() as usize * usize::from(self.decoder.channels().get());
         (rate.min(MAX_SAMPLES_PER_SECOND) * seconds / self.block_size).clamp(1, 300)
     }
 
@@ -280,8 +275,8 @@ impl Prepared {
     fn analyze_head(&mut self) {
         if self.rhythm.is_none() {
             let mut analyzer = Box::new(Analyzer::new(
-                self.decoder.sample_rate(),
-                self.decoder.channels(),
+                self.decoder.sample_rate().get(),
+                self.decoder.channels().get(),
             ));
             for block in &self.blocks {
                 analyzer.record(block);
@@ -352,8 +347,8 @@ pub(crate) struct LocalStream {
     pub rhythm: Rhythm,
     rx: Receiver<Vec<f32>>,
     samples: std::vec::IntoIter<f32>,
-    channels: u16,
-    rate: u32,
+    channels: rodio::ChannelCount,
+    rate: rodio::SampleRate,
     duration: Option<Duration>,
     silence: usize,
     pub stalls: Arc<AtomicU64>,
@@ -377,10 +372,10 @@ impl Iterator for LocalStream {
             }
             Err(TryRecvError::Disconnected) => None,
             Err(TryRecvError::Empty) => {
-                let frames = (self.rate / 200).max(1);
-                self.silence = frames as usize * usize::from(self.channels) - 1;
+                let frames = (self.rate.get() / 200).max(1);
+                self.silence = frames as usize * usize::from(self.channels.get()) - 1;
                 self.stalls.fetch_add(
-                    u64::from(frames) * 1_000_000 / u64::from(self.rate),
+                    u64::from(frames) * 1_000_000 / u64::from(self.rate.get()),
                     Ordering::Relaxed,
                 );
                 Some(0.0)
@@ -390,17 +385,17 @@ impl Iterator for LocalStream {
 }
 
 impl Source for LocalStream {
-    fn channels(&self) -> u16 {
+    fn channels(&self) -> rodio::ChannelCount {
         self.channels
     }
-    fn sample_rate(&self) -> u32 {
+    fn sample_rate(&self) -> rodio::SampleRate {
         self.rate
     }
     fn total_duration(&self) -> Option<Duration> {
         self.duration
     }
     fn current_span_len(&self) -> Option<usize> {
-        Some(4096 * usize::from(self.channels))
+        Some(4096 * usize::from(self.channels.get()))
     }
 }
 

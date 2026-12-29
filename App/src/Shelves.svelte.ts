@@ -4,17 +4,19 @@ import { metadata, type CloudTrack } from './SoundCloud';
 import { emptyFilters } from './TrackFilters';
 import { automaticTitle, playlistName } from './AutoPlaylist';
 import { automaticCover } from './PlaylistCover';
+import { albumKey } from './AlbumRef';
 import type { ImportGroup } from './Player';
 
 type Entry={local:string}|{track:CloudTrack;rss:boolean};
-export type Personal={key:string;title:string;tracks:Entry[]};
+export type Personal={key:string;title:string;tracks:Entry[];albumPage?:string;albumCover?:string};
 export type AddedPlaylist={key:string;created:boolean};
-export type Group='mine'|'builtin';
 export type Sort='manual'|'recent'|'abc'|'count';
 export type Details={description:string;tags:string[];cover?:string};
-type Saved={personal:Personal[];pins:string[];queueUnpinned?:boolean;mine:string[];builtin:string[];removed:string[];details:Record<string,Details>};
+type Saved={personal:Personal[];pins:string[];queueUnpinned?:boolean;mine:string[];details:Record<string,Details>};
 type Editor={key?:string;songs:Song[];title:string;pick?:boolean;artwork?:string};
 export const entryId=(entry:Entry)=>'local' in entry?'local:'+entry.local:entry.track.url;
+const pinLimit=2;
+const pinLimitHint=`Можно закрепить только ${pinLimit} плейлиста. Сначала открепите один из них.`;
 
 function snapshot(song:Song):Entry {
   if(song.local!==undefined)return {local:song.id.slice(6)};
@@ -52,7 +54,7 @@ export class PlaylistDraft {
 }
 
 export class Shelves {
-  data=$state.raw<Saved>({personal:[],pins:[],mine:[],builtin:[],removed:[],details:{}});
+  data=$state.raw<Saved>({personal:[],pins:[],mine:[],details:{}});
   sort=$state<Sort>('manual');
   view=$state<'grid'|'list'>('grid');
   scroll=$state(0);
@@ -60,7 +62,7 @@ export class Shelves {
   saving=$state(false);
   error=$state('');
   pins=$derived(new Set(this.data.pins));
-  queuePinned=$derived(!this.data.queueUnpinned);
+  albums=$derived(new Map(this.data.personal.flatMap(list=>list.albumPage?[[albumKey(list.albumPage),list] as const]:[])));
   editor=$state.raw<Editor>();
   draft=$state.raw<PlaylistDraft>();
   begin(songs:Song[]=[],title=''){
@@ -76,10 +78,17 @@ export class Shelves {
     this.editor={key,title,artwork,songs:[]};
   }
 
-  async load(){
+  async load(imported:Promise<string[]|undefined>){
     try{
-      const value=await invoke<Saved|null>('playlist_shelves');
-      if(value)this.data={...this.data,...value};
+      const [value,urls]=await Promise.all([invoke<Saved|null>('playlist_shelves'),imported]);
+      if(value){
+        const {personal=[],mine=[],pins=[],queueUnpinned,details={}}=value;
+        const available=new Set(['system:favorites','system:tracks','system:queue',...personal.map(p=>p.key),...(urls??[])]);
+        // Preserve imported pins if the playlist file could not be read this time.
+        const restored=[...new Set(pins)].filter(key=>available.has(key)||(!urls&&key.startsWith('https://')));
+        this.data={personal,mine,pins:restored.slice(0,pinLimit),queueUnpinned,
+          details:Object.fromEntries(Object.entries(details).filter(([key])=>!key.startsWith('mix:')))};
+      }
       this.ready=true;
     }catch(e){this.error=String(e);}
   }
@@ -151,7 +160,7 @@ export class Shelves {
     return result;
   }
 
-  async save(title:string,songs:Song[],key:string='personal:'+crypto.randomUUID(),unavailable:Entry[]=[],info?:Details){
+  async save(title:string,songs:Song[],key:string='personal:'+crypto.randomUUID(),unavailable:Entry[]=[],info?:Details,album?:Pick<Personal,'albumPage'|'albumCover'>){
     if(!title.trim())return;
     try{
       const selected=new Map(songs.map(song=>[song.id,song]));
@@ -167,7 +176,7 @@ export class Shelves {
         }
       }
       tracks.push(...entries.values());
-      const item={key,title:title.trim(),tracks};
+      const item={...previous,...album,key,title:title.trim(),tracks};
       const personal=[item,...this.data.personal.filter(p=>p.key!==key)];
       const details=info?this.withDetails(key,info):this.data.details;
       if(await this.commit({...this.data,personal,details}))return item;
@@ -179,18 +188,24 @@ export class Shelves {
     return this.commit({...this.data,details:this.withDetails(key),personal:personal.filter(p=>p.key!==key),pins:pins.filter(k=>k!==key),mine:mine.filter(k=>k!==key)});
   }
 
-  removeMix(key:string){
-    return this.commit({...this.data,removed:[...new Set([...this.data.removed,key])],pins:this.data.pins.filter(k=>k!==key)});
+  pinControl(key:string,busy=false){
+    const pinned=this.pins.has(key);
+    const full=!pinned&&this.pins.size>=pinLimit;
+    return {
+      'aria-pressed':pinned,
+      'aria-description':full?pinLimitHint:undefined,
+      title:pinned?'Открепить':full?pinLimitHint:'Закрепить в верхней панели',
+      disabled:full||busy||!this.ready||this.saving,
+      onclick:()=>this.pin(key),
+    };
   }
 
-  restoreMix(key:string){
-    return this.commit({...this.data,removed:this.data.removed.filter(k=>k!==key)});
-  }
-
-  pin(key:string){
-    if(key==='system:queue')return this.commit({...this.data,queueUnpinned:this.queuePinned});
+  private pin(key:string){
     const pins=new Set(this.data.pins);
-    if(pins.has(key))pins.delete(key);else pins.add(key);
+    if(!pins.delete(key)){
+      if(pins.size>=pinLimit)return;
+      pins.add(key);
+    }
     return this.commit({...this.data,pins:[...pins]});
   }
 
@@ -203,21 +218,21 @@ export class Shelves {
     return this.commit({...this.data,pins});
   }
 
-  ordered<T extends {key:string;title:string;count:number}>(group:Group,items:T[]){
+  ordered<T extends {key:string;title:string;count:number}>(items:T[]){
     const result=[...items],sort=this.sort;
     if(sort==='manual'){
-      const rank=new Map(this.data[group].map((key,i)=>[key,i]));
+      const rank=new Map(this.data.mine.map((key,i)=>[key,i]));
       result.sort((a,b)=>(rank.get(a.key)??-1)-(rank.get(b.key)??-1));
     }else if(sort==='abc')result.sort((a,b)=>a.title.localeCompare(b.title,'ru'));
     else if(sort==='count')result.sort((a,b)=>b.count-a.count);
     return result;
   }
 
-  async move(group:Group,keys:string[],from:number,to:number){
+  async move(keys:string[],from:number,to:number){
     if(from===to||!keys[from]||!keys[to])return false;
     const ordered=keys.slice();
     ordered.splice(to,0,...ordered.splice(from,1));
-    if(!await this.commit({...this.data,[group]:ordered}))return false;
+    if(!await this.commit({...this.data,mine:ordered}))return false;
     this.sort='manual';
     return true;
   }

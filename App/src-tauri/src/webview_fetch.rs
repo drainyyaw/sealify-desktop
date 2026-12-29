@@ -18,14 +18,15 @@ async fn eval(window: &WebviewWindow, script: &str) -> Option<String> {
     let posted = window.with_webview(move |view| {
         use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
         let sender = std::sync::Mutex::new(Some(tx));
-        let handler = webview2_com::ExecuteScriptCompletedHandler::create(Box::new(
-            move |_result, json| {
+        let handler =
+            webview2_com::ExecuteScriptCompletedHandler::create(Box::new(move |_result, json| {
                 if let Some(tx) = sender.lock().ok().and_then(|mut slot| slot.take()) {
                     let _ = tx.send(json);
                 }
                 Ok(())
-            },
-        ));
+            }));
+        // SAFETY: Tauri runs this closure on the webview's thread; ExecuteScript
+        // copies the script text synchronously and AddRefs the handler.
         if let Ok(core) = unsafe { view.controller().CoreWebView2() } {
             let core: ICoreWebView2 = core;
             let _ = unsafe { core.ExecuteScript(PCWSTR(wide.as_ptr()), Some(&handler)) };
@@ -75,7 +76,11 @@ pub async fn run(
         let _ = tx.send(created);
     })
     .map_err(|_| UNAVAILABLE)?;
-    let window = CloseOnDrop(rx.await.map_err(|_| UNAVAILABLE)?.map_err(|_| UNAVAILABLE)?);
+    let window = CloseOnDrop(
+        rx.await
+            .map_err(|_| UNAVAILABLE)?
+            .map_err(|_| UNAVAILABLE)?,
+    );
     let deadline = std::time::Instant::now() + timeout;
     loop {
         if std::time::Instant::now() >= deadline {

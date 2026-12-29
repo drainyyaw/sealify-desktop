@@ -56,7 +56,11 @@ pub struct DownloadInfoEntry {
 #[derive(Debug, Clone)]
 pub enum Resource {
     Track(TrackInfo),
-    Album { id: u64, title: String, tracks: Vec<TrackInfo> },
+    Album {
+        id: u64,
+        title: String,
+        tracks: Vec<TrackInfo>,
+    },
 }
 
 impl Resource {
@@ -76,7 +80,10 @@ impl TrackInfo {
             title: "A fine tune".into(),
             duration_ms: 123_456,
             available: true,
-            artists: vec![Artist { id: 7, name: "Someone".into() }],
+            artists: vec![Artist {
+                id: 7,
+                name: "Someone".into(),
+            }],
             albums: vec![],
         }
     }

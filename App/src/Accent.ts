@@ -15,6 +15,7 @@ function hex(rgb:number[]){
   return '#'+rgb.map(n=>n.toString(16).padStart(2,'0')).join('');
 }
 const channels=(color:string)=>[1,3,5].map(i=>parseInt(color.slice(i,i+2),16));
+export const rgbParts=(color:string)=>channels(color).join(' ');
 
 export function accentHSV(color:string,previousHue=0){
   const [r,g,b]=channels(color);
@@ -38,7 +39,48 @@ export function interpolateAccent(from:string,to:string){
 }
 
 export type CoverAccent='palette'|'artwork';
-export type Shade={color:string;angle:number;light:number;weight:number};
+export type ThemeMode=CoverAccent|'material';
+export const coverAccentModes:[ThemeMode|undefined,string][]=[
+  [undefined,'Выкл.'],['palette','Из палитры'],['artwork','С обложки'],
+  // ['material','Material'], // мб чот потому сделаю
+];
+export type MaterialSettings={
+  saturation:number; backgroundStrength:number; transitionMs:number;
+  tintGlass:boolean; tintNotifications:boolean; tintWaveform:boolean;
+};
+export const defaultMaterial:MaterialSettings={
+  saturation:100,backgroundStrength:60,transitionMs:600,
+  tintGlass:true,tintNotifications:true,tintWaveform:true,
+};
+export type MaterialPalette={
+  base:string; ink:string; on:string; secondary:string; rest:string;
+  window:string; card:string; glass:string; text:string; muted:string; poster:string; posterInk:string;
+};
+
+export function interpolatePalette(from:MaterialPalette,to:MaterialPalette){
+  const keys=Object.keys(to) as (keyof MaterialPalette)[];
+  const steps=keys.map(key=>interpolateAccent(from[key],to[key]));
+  return (t:number)=>{
+    const colors={} as MaterialPalette;
+    keys.forEach((key,i)=>colors[key]=steps[i](t));
+    return colors;
+  };
+}
+
+export function themeDuration(settings:MaterialSettings,speed:number){
+  return speed>0 ? settings.transitionMs*100/speed : 0;
+}
+
+export function plainPalette(manual:string,dark:boolean):MaterialPalette{
+  const accent=accentPalette(manual,dark);
+  return {
+    ...accent,secondary:accent.base,rest:dark?'#686868':'#bfb3aa',
+    window:dark?'#121212':'#fff6eb',card:dark?'#202020':'#fffbf6',glass:dark?'#59575e':'#fffcf8',
+    text:dark?'#f4f3f1':'#302923',muted:dark?'#b6b5b3':'#645a53',poster:'#100f17',posterInk:'#ffffff',
+  };
+}
+
+export type Shade={color:string;angle:number;light:number;weight:number;count:number};
 
 function measure(r:number,g:number,b:number) {
   const angle=Math.atan2(Math.sqrt(3)*(g-b),2*r-g-b);
@@ -48,7 +90,7 @@ function measure(r:number,g:number,b:number) {
 }
 function fromHex(color:string){
   const [r,g,b]=channels(color);
-  return {color,...measure(r,g,b)};
+  return {color,...measure(r,g,b),count:1};
 }
 const swatches=accents.map(([,color])=>fromHex(color));
 function nearest(target:Shade,choices:Shade[]){
@@ -71,7 +113,7 @@ export function coverShades(pixels:Uint8ClampedArray):Shade[]{
   for(const {r,g,b,count,weight} of bins.values()){
     if(count<pixels.length/4*.01)continue;
     const color=hex([r,g,b].map(v=>Math.round(v/weight)));
-    shades.push({...fromHex(color),weight});
+    shades.push({...fromHex(color),weight,count});
   }
   shades.sort((a,b)=>b.weight-a.weight);
   return shades.filter(s=>s.weight>=shades[0].weight*.08);

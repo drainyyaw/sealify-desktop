@@ -77,11 +77,13 @@
     if (options.mode==='off' || (!preview && !item)) return close();
     if (!isTauri()) return;
     preferences.noticeError='';
-    const content=item && (!preview || options.coverAccent) ? {
+    const content=item && (!preview || options.coverAccent || preferences.noticeMaterial) ? {
       id:item.id,title:item.title,artist:item.artist,artwork:item.artwork,duration:player.duration,color:'#ff7549',demo:false,
+      fallbackArtwork:item.artwork!==item.embeddedArtwork ? item.embeddedArtwork : undefined,
     } : demoCard(example,options.look,tone);
     const request=++serial;
     card={...content,color:preferences.noticeColor(content.id)??preferences.value.accent??content.color,
+      material:preferences.noticeMaterial,palette:preferences.noticePalette(content.id),
       manual:preferences.accent,serial:request,options,preview,speed,tone};
     pending=pending.then(async()=>{
       if (card?.serial!==request) return;
@@ -137,9 +139,13 @@
     const tone=preferences.value.glass.tone;
     const manual=preferences.accent;
     const color=preferences.noticeColor(card.id)??preferences.value.accent??(card.demo?demos[example][3]:'#ff7549');
-    const artwork=!card.demo && player.current?.id===card.id ? player.current.artwork : card.artwork;
-    if(card.speed===speed && card.tone===tone && card.color===color && card.manual===manual && card.artwork===artwork)return;
-    card={...card,speed,tone,color,manual,artwork};
+    const item=!card.demo && player.current?.id===card.id ? player.current : undefined;
+    const artwork=item ? item.artwork : card.artwork;
+    const fallbackArtwork=item ? (artwork!==item.embeddedArtwork ? item.embeddedArtwork : undefined) : card.fallbackArtwork;
+    const material=preferences.noticeMaterial,palette=preferences.noticePalette(card.id);
+    if(card.speed===speed && card.tone===tone && card.color===color && card.manual===manual && card.artwork===artwork
+      && card.fallbackArtwork===fallbackArtwork && card.material===material && card.palette===palette)return;
+    card={...card,speed,tone,color,manual,artwork,fallbackArtwork,material,palette};
     untrack(()=>publish(true));
   });
   $effect(()=>{

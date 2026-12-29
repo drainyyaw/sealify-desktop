@@ -212,7 +212,7 @@
         <YandexSave {player} track={recording} compact />
       {/if}
       <button class={['icon','flowButton',{enabled:player.flow.options.enabled}]} popovertarget="flow-menu" aria-label="Переходы между треками"
-        title={overlap ? `${overlap.previous.title} → ${current.title} · ${effects[overlap.plan.effect]}` : 'Переходы между треками'}>
+        title={overlap ? `${overlap.previous.title} → ${current.title} · ${effects[overlap.plan.effect]}${overlap.plan.preservePitch?' · с сохранением тональности':''}` : 'Переходы между треками'}>
         <Waves />
         {#if overlap}<svg class="progress" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="none" stroke="currentColor" pathLength="1" stroke-dasharray="{player.flowProgress} 1" /></svg>{/if}
       </button>

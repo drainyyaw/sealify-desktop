@@ -40,7 +40,7 @@ function peakBetween(clip:Analysis,from:number,to:number,mode?:Stem) {
 }
 
 function stemLevel(dry:number,selected:number,distance:number,duration:number) {
-  const t=Math.max(0,Math.min(1,distance/Math.max(1,Math.min(450,duration*.2))));
+  const t=Math.max(0,Math.min(1,distance/Math.max(1,Math.min(20,duration*.2))));
   return dry+(selected-dry)*t*t*(3-2*t);
 }
 

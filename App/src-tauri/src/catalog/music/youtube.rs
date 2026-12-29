@@ -67,7 +67,21 @@ fn lockup_track(v: &Value) -> Option<Record> {
 fn video(v: &Value) -> Option<Record> {
     let artist = name(&v["ownerText"]).or_else(|| name(&v["shortBylineText"]))?;
     let duration = clock(name(&v["lengthText"])?)?;
-    row(text(&v["videoId"])?, name(&v["title"])?, artist, duration)
+    let mut item = row(text(&v["videoId"])?, name(&v["title"])?, artist, duration)?;
+    item.plays = name(&v["viewCountText"]).and_then(views);
+    Some(item)
+}
+
+fn views(label: &str) -> Option<u64> {
+    let (count, unit) = label.trim().rsplit_once(' ')?;
+    if !matches!(
+        unit,
+        "views" | "view" | "просмотр" | "просмотров" | "просмотра"
+    ) {
+        return None;
+    }
+    let digits = count.replace([',', ' ', '\u{a0}', '\u{202f}'], "");
+    digits.parse().ok()
 }
 
 fn search_items(data: &Value) -> impl Iterator<Item = &Value> {
@@ -215,6 +229,10 @@ fn watch_metadata(body: &str, url: &Url) -> Option<Record> {
     let mut item = row(id, &title, &author, duration)?;
     item.url = url.to_string();
     item.catalog.provider = Provider::Youtube;
+    item.plays = doc
+        .select("meta[itemprop=interactionCount]")
+        .attr("content")
+        .and_then(|s| s.parse().ok());
     Some(item)
 }
 
@@ -249,6 +267,7 @@ pub(super) async fn page(client: &SearchClient, url: &Url) -> Result<MusicPage, 
         .map_err(|_| INVALID)?;
     if let Ok(data) = watch(client, &video).await {
         item.duration_ms = data.duration_ms;
+        item.plays = data.plays;
     }
     Ok(MusicPage::single(item))
 }
@@ -309,6 +328,9 @@ mod tests {
 
     #[test]
     fn topic_tracks_retain_version_and_have_no_media_source() {
+        assert_eq!(views("12,345 views"), Some(12345));
+        assert_eq!(views("12\u{a0}345 просмотров"), Some(12345));
+        assert_eq!(views("1.2M views"), None);
         let song = row("BnPSlU0EimI", "Test - Song (Live)", "Test - Topic", 133000).unwrap();
         assert_eq!(song.artist, "Test");
         assert_eq!(song.title, "Song (Live)");

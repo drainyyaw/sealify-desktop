@@ -12,7 +12,8 @@
   import type { Session } from './Session.svelte';
   import type { CloudTrack } from './SoundCloud';
   import TrackFilters from './TrackFilters.svelte';
-  import { emptyFilters,projectTracks,trackMatcher,type Filters } from './TrackFilters';
+  import { emptyFilters,trackView,type Filters } from './TrackFilters';
+  import PopularityBadge from './PopularityBadge.svelte';
 
   let {player,open}:{player:Session;open:()=>void}=$props();
   const store=$derived(player.playlists);
@@ -64,12 +65,13 @@
 </script>
 
 {#snippet preview(items:CloudTrack[],filters:Filters,missing:boolean)}
-  {const view=$derived(projectTracks(items,trackMatcher(filters,player)))}
-  <TrackFilters bind:filters={()=>filters,next=>{if(missing)missingFilters=next;else foundFilters=next;}}
+  {const view=$derived(trackView(items,filters,player,t=>t))}
+  <TrackFilters bind:filters={()=>filters,next=>{if(missing)missingFilters=next;else foundFilters=next;}} popularity={view.popularity}
     label={missing?'Поиск среди треков без совпадения':'Поиск в списке к переносу'} total={items.length} found={view.items.length} ready={player.counts.ready} />
   <ol>{#each view.items as row,i (row.url)}
     {const label=$derived(uploadCredit(row) ?? row)}
-    <li value={(view.indices?.[i] ?? i)+1}>{artistLabel(label.artist,row)} — {label.title}{#if !missing}<small>{' · '}{sourceName(row)}</small>{/if}</li>
+    <li value={(view.indices?.[i] ?? i)+1}>{artistLabel(label.artist,row)} — {label.title}{#if !missing}<small>{' · '}{sourceName(row)}</small>{/if}{#if view.popularity}
+      {' · '}<PopularityBadge row={view.popularity.byId.get(row.url)} selected={filters.order?.source} />{/if}</li>
   {/each}</ol>
 {/snippet}
 

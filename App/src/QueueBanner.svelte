@@ -38,7 +38,7 @@
       {#if !current.cloud?.fromLikes}<button class="icon" title="Добавить в плейлист" aria-label="Добавить в плейлист" onclick={()=>player.playlists.shelves.editor={title:'',songs:[current],pick:true}}><ListPlus /></button>{/if}
     </div>
   {:else}
-    <button class="listen" onclick={showLists}>Все плейлисты</button>
+    <button class="listen" onclick={showLists}>Выбрать плейлист</button>
   {/if}
 </section>
 

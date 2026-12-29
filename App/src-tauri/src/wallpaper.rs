@@ -185,7 +185,7 @@ fn thumbnail(monitor: RECT, live: Option<(HWND, RECT)>) -> Option<Vec<u8>> {
             }
             SetViewportOrgEx(source.dc, 0, 0, null_mut());
         }
-        SetStretchBltMode(preview.dc, HALFTONE as i32);
+        SetStretchBltMode(preview.dc, HALFTONE);
         SetBrushOrgEx(preview.dc, 0, 0, null_mut());
         if StretchBlt(
             preview.dc,
@@ -208,7 +208,7 @@ fn thumbnail(monitor: RECT, live: Option<(HWND, RECT)>) -> Option<Vec<u8>> {
         let mut data = Vec::with_capacity(pixels.len() + 1);
         data.push(u8::from(live.is_some()));
         let mut blank = true;
-        for pixel in pixels.chunks_exact(4) {
+        for pixel in pixels.as_chunks::<4>().0 {
             blank &= pixel[0] | pixel[1] | pixel[2] == 0;
             data.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 255]);
         }
@@ -269,6 +269,6 @@ mod tests {
         assert_eq!(live.len(), 1 + (WIDTH * HEIGHT * 4) as usize);
         assert_eq!(windows.len(), live.len());
         assert_ne!(&live[1..], &windows[1..]);
-        assert!(live[1..].chunks_exact(4).all(|p| p[3] == 255));
+        assert!(live[1..].as_chunks::<4>().0.iter().all(|p| p[3] == 255));
     }
 }

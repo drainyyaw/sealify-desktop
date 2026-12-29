@@ -43,6 +43,7 @@ export type CloudTrack = {
   bpm?:number;
   waveform?:string;
   plays?:number;
+  popularity?:number;
   released?:number;
   fromLikes?: boolean;
   catalog?: CatalogInfo;
@@ -53,8 +54,10 @@ export const savedTracks = () => invoke<Saved[]>('saved_tracks');
 export const savedFormat = (url:string) => invoke<string|null>('saved_format',{url});
 export const archiveDownloads = (enabled?: boolean) => invoke<boolean>('archive_downloads', { enabled });
 
-export function metadata({ url, title, artist, artwork, durationMs, catalog, credits,albumTitle,isrc,upc }: CloudTrack) {
-  const recording={...(credits && {credits}),...(albumTitle && {albumTitle}),...(isrc && {isrc}),...(upc && {upc})};
+export function metadata({ url, title, artist, artwork, durationMs, catalog, credits,albumTitle,isrc,upc,plays,popularity }: CloudTrack) {
+  const recording={...(credits && {credits}),...(albumTitle && {albumTitle}),...(isrc && {isrc}),...(upc && {upc}),
+    ...(plays!=null && Number.isSafeInteger(plays) && plays>=0 && {plays}),
+    ...(popularity!=null && Number.isSafeInteger(popularity) && popularity>=0 && {popularity})};
   if (catalog) return { url: libraryUrl(url), title, artist, artwork, durationMs,...recording,
     catalog:{provider:catalog.provider, downloadable:catalog.downloadable, license:catalog.license,
       ...(catalog.provider==='vk' && catalog.playlist && {playlist:libraryUrl(catalog.playlist)})} };

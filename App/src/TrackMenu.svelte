@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import { floatingPanel } from './FloatingPanel';
   import Info from '@lucide/svelte/icons/info';
   import Heart from '@lucide/svelte/icons/heart';
   import UserRound from '@lucide/svelte/icons/user-round';
@@ -12,34 +13,37 @@
   import { sourceName, viewPage } from './Catalog';
   import { glassLens } from './Glass';
   import type { CloudTrack } from './SoundCloud';
-  import type { Session } from './Session.svelte';
+  import type { PlaybackList, Session } from './Session.svelte';
   import type { TrackInfo } from './TrackInfo';
   import { lookupArtist } from './UploadCredit';
 
-  let {player,showArtist,inspect,openFlow}:{player:Session;showArtist:(track:CloudTrack)=>void;inspect:(item:TrackInfo)=>void;openFlow:(item:TrackInfo)=>void}=$props();
+  let {player,showArtist,inspect,openFlow}:{player:Session;showArtist:(track:CloudTrack)=>void;inspect:(item:TrackInfo,fromPlayer?:boolean,playback?:PlaybackList)=>void;openFlow:(item:TrackInfo)=>void}=$props();
   let menu:HTMLDivElement;
   let choice=$state.raw<TrackInfo>();
+  let playback:PlaybackList|undefined;
   let trigger:HTMLElement|undefined;
+  let point:DOMRect|undefined;
+  const position=floatingPanel(()=>{
+    const rect=point;
+    return rect ? {contextElement:trigger,getBoundingClientRect:()=>rect} : trigger;
+  },'bottom-end',4);
 
   function dismiss() {
     if (menu?.matches(':popover-open')) menu.hidePopover();
   }
 
-  export async function open(event:MouseEvent, item:TrackInfo) {
+  export async function open(event:MouseEvent, item:TrackInfo, list?:PlaybackList) {
     event.preventDefault();
     const target=event.currentTarget as HTMLElement;
     const context=event.type==='contextmenu';
-    const rect=target.getBoundingClientRect();
+    point=context ? new DOMRect(event.clientX,event.clientY,0,0) : undefined;
     dismiss();
     trigger=context ? target.querySelector<HTMLElement>('.trackMore') ?? target : target;
     choice=item;
+    playback=list;
     await tick();
     if (choice!==item || !target.isConnected) return;
     menu.showPopover();
-    const x=context ? event.clientX : rect.right-menu.offsetWidth;
-    const y=context ? event.clientY : rect.bottom+4;
-    menu.style.left=`${Math.max(10,Math.min(x,innerWidth-menu.offsetWidth-10))}px`;
-    menu.style.top=`${Math.max(10,y+menu.offsetHeight+10<innerHeight ? y : (context ? y : rect.top-4)-menu.offsetHeight)}px`;
     menu.querySelector('button')?.focus({preventScroll:true});
   }
 
@@ -65,17 +69,16 @@
   }
 </script>
 
-<svelte:window onresize={dismiss} />
-<div id="track-menu" class="glassPopup" bind:this={menu} popover="auto" {@attach glassLens}
+<div id="track-menu" class="glassPopup" bind:this={menu} popover="auto" {@attach glassLens} {@attach position}
   role="menu" aria-label="Меню трека" tabindex="-1" onkeydown={move}
-  ontoggle={()=>{if (!menu.matches(':popover-open')) {choice=undefined;trigger=undefined;}}}>
+  ontoggle={()=>{if (!menu.matches(':popover-open')) {choice=undefined;trigger=undefined;playback=undefined;}}}>
   {#if choice}
     {const item=$derived(choice)}
     {const cloud=$derived(item.cloud)}
     {const profile=$derived(cloud ?? item.fileMatch?.profile)}
     {const liked=$derived(player.liked.has(item.id))}
     <strong>{item.title}</strong>
-    <button role="menuitem" tabindex="-1" onclick={()=>{dismiss();inspect(item);}}><Info />О треке</button>
+    <button role="menuitem" tabindex="-1" onclick={()=>{dismiss();inspect(item,false,playback);}}><Info />О треке</button>
     {#if cloud && !cloud.fromLikes}
       <button role="menuitem" tabindex="-1" onclick={()=>{dismiss();player.audioDialog=item;}}><AudioLines />Источник звука</button>
     {/if}
@@ -103,7 +106,7 @@
 </div>
 
 <style>
-  #track-menu{inset:auto;width:18rem;max-height:calc(100dvh - 20px)}
+  #track-menu{inset:auto;width:18rem;max-height:var(--panel-height,calc(100dvh - 20px))}
   strong{display:block;padding:.6rem .85rem .8rem;margin-bottom:.25rem;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;border-bottom:1px solid var(--rule)}
   button{width:100%;padding:.75rem .85rem;justify-content:flex-start;gap:.8rem;font-weight:640;font-size:.94rem;border-radius:12px}
   button:hover,button:focus-visible{background:var(--tint);color:var(--accent-ink)}

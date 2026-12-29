@@ -17,7 +17,10 @@ async fn main() {
     while i < args.len() {
         match args[i].as_str() {
             "--out" | "-o" => {
-                out_dir = args.get(i + 1).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+                out_dir = args
+                    .get(i + 1)
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from("."));
                 i += 1;
             }
             "--json" => save_json = true,
@@ -44,7 +47,7 @@ async fn main() {
         }
     };
 
-    let opts = DownloadOptions { save_json, ..Default::default() };
+    let opts = DownloadOptions { save_json };
     let tracks = match sc.resolve_tracks(&url).await {
         Ok(t) => t,
         Err(e) => {

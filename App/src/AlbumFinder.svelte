@@ -6,8 +6,9 @@
   import AlbumResults from './AlbumResults.svelte';
   import { services } from './Catalog';
   import type { ArtistProfile } from './ArtistProfile.svelte';
+  import type { Session } from './Session.svelte';
 
-  let {profile,openAlbum}:{profile:ArtistProfile;openAlbum:(card:AlbumCard)=>void}=$props();
+  let {profile,openAlbum,player}:{profile:ArtistProfile;openAlbum:(card:AlbumCard)=>void;player:Session}=$props();
   let items=$state.raw<AlbumCard[]>([]);
   let failed=$state<string[]>([]);
   let pending=$state(0);
@@ -59,7 +60,7 @@
   {:else if matches.length}Найдено: {matches.length}{/if}
   {#if failed.length} Нет ответа: {failed.join(', ')}. <button class="minor" onclick={run}>Повторить</button>{/if}
 </div>
-<AlbumResults items={matches} {openAlbum} />
+<AlbumResults items={matches} {openAlbum} {player} />
 
 <style>
   .albumFinder,.summary{display:flex;align-items:center;gap:.7rem}

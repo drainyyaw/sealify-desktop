@@ -16,8 +16,8 @@ pub fn split(clip: &mut Clip, cancelled: impl Fn() -> bool) -> Result<(), &'stat
     let dir = helper_dir().ok_or(MISSING)?;
     if ![
         "LyricsSync.exe",
-        "vocals.fp16.onnx",
-        "accompaniment.fp16.onnx",
+        "UVR-MDX-NET-Voc_FT.onnx",
+        "UVR-MDX-NET-Inst_HQ_4.onnx",
     ]
     .iter()
     .all(|file| dir.join(file).is_file())
@@ -32,7 +32,8 @@ pub fn split(clip: &mut Clip, cancelled: impl Fn() -> bool) -> Result<(), &'stat
     let mut worker = Worker(
         Command::new(dir.join("LyricsSync.exe"))
             .current_dir(dir)
-            .arg("--flow-stems")
+            .arg("--flow-mdx")
+            .arg(clip.sample_rate().to_string())
             .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -64,7 +65,7 @@ pub fn split(clip: &mut Clip, cancelled: impl Fn() -> bool) -> Result<(), &'stat
                 .collect())
         })
         .map_err(|_| FAILED)?;
-    let deadline = Instant::now() + Duration::from_secs(45);
+    let deadline = Instant::now() + Duration::from_secs(120);
     loop {
         if cancelled() || Instant::now() >= deadline {
             return Err(FAILED);

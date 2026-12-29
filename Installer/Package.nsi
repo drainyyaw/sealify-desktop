@@ -27,6 +27,8 @@ UninstallText "Удалить Sealify? Музыка, тексты песен и 
   !define DESK "$DESKTOP\Sealify"
 !endif
 
+; A pre-existing shortcut can point to the portable build. Never replace or
+; remove that shortcut. $3 receives its current target, or the empty string.
 !macro ShortcutTarget link
   StrCpy $3 ""
   !insertmacro ComHlpr_CreateInProcInstance ${CLSID_ShellLink} ${IID_IShellLink} r0 ""
@@ -43,6 +45,8 @@ UninstallText "Удалить Sealify? Музыка, тексты песен и 
   ${EndIf}
 !macroend
 
+; Store a number, never a deletable path from the registry. Older setups used
+; only the unsuffixed name. Zero means this installation has no shortcut.
 !define MAX_LINKS 10
 !macro LinkName base
   StrCpy $R0 "${base}.lnk"
@@ -67,6 +71,8 @@ UninstallText "Удалить Sealify? Музыка, тексты песен и 
   ${EndIf}
 !macroend
 
+; Reuse a matching link. Publish the staged shortcut with fail-if-exists so
+; a portable, malformed or concurrently created link is never overwritten.
 !macro InstallShortcut base value
   !insertmacro FindShortcut "${base}" "${value}"
   ${If} $3 != "${APP}"
@@ -95,21 +101,27 @@ UninstallText "Удалить Sealify? Музыка, тексты песен и 
 !macroend
 
 Var desktopShortcut
-Var loadBuiltinPlaylists
 Var lyricsSync
 Section "Install"
   SetRegView 64
   SetShellVarContext current
   ${GetParameters} $0
+  ${GetOptions} $0 "/StageUpdate" $1
+  ${IfNot} ${Errors}
+    SetOutPath "$INSTDIR"
+    IfErrors fail
+    SetOverwrite off
+    File /oname=Sealify.exe "${PLAYER}"
+    WriteUninstaller "${REMOVE}"
+    IfErrors fail
+    SetOverwrite on
+    SetErrorLevel 0
+    Quit
+  ${EndIf}
+  ClearErrors
   ${GetOptions} $0 "/Desktop" $1
   ${IfNot} ${Errors}
     StrCpy $desktopShortcut 1
-  ${EndIf}
-  StrCpy $loadBuiltinPlaylists 1
-  ClearErrors
-  ${GetOptions} $0 "/NoBuiltinPlaylists" $1
-  ${IfNot} ${Errors}
-    StrCpy $loadBuiltinPlaylists 0
   ${EndIf}
   StrCpy $lyricsSync 0
   ClearErrors
@@ -149,8 +161,10 @@ Section "Install"
   ${EndIf}
   WriteRegDWORD HKCU "${KEY}" "EstimatedSize" $6
   WriteRegDWORD HKCU "${KEY}" "LyricsSync" $lyricsSync
-  WriteRegDWORD HKCU "${KEY}" "LoadBuiltinPlaylists" $loadBuiltinPlaylists
+  WriteRegStr HKCU "${KEY}" "LyricsHash" "${LYRICS_HASH}"
   IfErrors fail
+  DeleteRegValue HKCU "${KEY}" "LoadBuiltinPlaylists"
+  ClearErrors
   InitPluginsDir
   CreateShortcut "$PLUGINSDIR\Sealify.lnk" "${APP}"
   !insertmacro InstallShortcut "${MENU}" "MenuShortcut"

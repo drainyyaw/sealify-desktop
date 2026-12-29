@@ -75,6 +75,7 @@ fn check_native_outline(window: &WebviewWindow, radius: Option<u8>) -> Result<()
         },
     };
     let hwnd = window.hwnd().map_err(|e| e.to_string())?.0;
+    // SAFETY: only queries the test HWND and a temporary owned region.
     unsafe {
         let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
         if GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_NOREDIRECTIONBITMAP == 0 {
@@ -148,6 +149,7 @@ fn check_work_area(window: &WebviewWindow) -> Result<(), String> {
             (origin.x, origin.y + client.height as i32),
         ] {
             let point = (x as u16 as isize) | ((y as u16 as isize) << 16);
+            // SAFETY: a hit test uses packed integer coordinates on our own live window.
             if unsafe { SendMessageW(hwnd, WM_NCHITTEST, 0, point) } != HTTRANSPARENT as isize {
                 return Err("Maximized border consumes input outside the work area".into());
             }
@@ -264,6 +266,10 @@ async fn expect_status(presence: &mut Presence, title: &str, paused: bool) -> Re
                     && a["name"].is_string()
                     && a["name"] != "Sealify"
                     && timing
+                    && a["buttons"]
+                        .as_array()
+                        .is_some_and(|buttons| buttons.len() == 1)
+                    && a["buttons"][0]["label"] == "ВКИНУТЬСЯ"
                     && a["buttons"][0]["url"]
                         .as_str()
                         .is_some_and(super::catalog::valid_page)
@@ -665,11 +671,16 @@ async fn exercise(window: WebviewWindow, id: String, mut presence: Presence) -> 
 #[ignore = "isolated WebView2: fractional EQ gain, native save and reload"]
 fn desktop_equalizer_tenths() {
     run_desktop(|window, id, _| async move {
-        let root = window.path().app_local_data_dir().map_err(|e| e.to_string())?;
+        let root = window
+            .path()
+            .app_local_data_dir()
+            .map_err(|e| e.to_string())?;
         assert!(root.ends_with(&id) && id.starts_with("app.sealify.test-"));
         open_settings(&window, "sound").await?;
         until(&window, "one('.bands input:enabled')?.step==='0.1'").await?;
-        window.eval(r#"{
+        window
+            .eval(
+                r#"{
             const bands=document.querySelectorAll('.bands input');
             const point=document.querySelector('.plot .point:last-child');
             const label=document.querySelector('.bands label:last-child span');
@@ -685,7 +696,9 @@ fn desktop_equalizer_tenths() {
                 band.dispatchEvent(new Event('input',{bubbles:true}));
                 band.dispatchEvent(new Event('change',{bubbles:true}));
             }
-        }"#).map_err(|e| e.to_string())?;
+        }"#,
+            )
+            .map_err(|e| e.to_string())?;
         let fractional = "one('.saveState svg') && one('.equalizer [role=switch]')?.ariaChecked==='true' && one('.bands input')?.value==='0.1' && one('.bands label:nth-child(6) input')?.value==='-3.7' && one('.bands label:last-child input')?.value==='11.9'";
         until(&window, fractional).await?;
         until(&window, "!one('.point.changing') && window.eqFrames.at(-1)?.text===11.9 && window.eqFrames.every(f=>f.target===11.9 && Math.abs(f.text-f.db)<.051) && (document.documentElement.dataset.motion==='off' || window.eqFrames.some(f=>f.db>0 && f.db<11.9))").await?;
@@ -708,22 +721,42 @@ fn desktop_cover_accent() {
         let dir = profile.join("Imports").join("a".repeat(64));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("audio.wav"), super::imports::tests::silence(20)).unwrap();
-        std::fs::write(dir.join("cover.webp"), include_bytes!("../../src/Assets/Fern.webp")).unwrap();
-        std::fs::write(dir.join("info.json"), br#"{"title":"Fern","format":"wav","durationMs":20000,"added":1,"coverExt":"webp"}"#).unwrap();
+        std::fs::write(
+            dir.join("cover.webp"),
+            include_bytes!("../../src/Assets/Fern.webp"),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("info.json"),
+            br#"{"title":"Fern","format":"wav","durationMs":20000,"added":1,"coverExt":"webp"}"#,
+        )
+        .unwrap();
     }
     run_with_profile(false, prepare, |window, id, _| async move {
-        let root = window.path().app_local_data_dir().map_err(|e| e.to_string())?;
+        let root = window
+            .path()
+            .app_local_data_dir()
+            .map_err(|e| e.to_string())?;
         assert!(root.ends_with(&id) && id.starts_with("app.sealify.test-"));
         until(&window, "click(one('nav button:nth-child(2)'))").await?;
         until(&window, "click(one('#library-playlists'))").await?;
         until(&window, "click(one('#library-tracks'))").await?;
-        window.eval("window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyM'}))")
+        window
+            .eval("window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyM'}))")
             .map_err(|e| e.to_string())?;
-        until(&window, "one('.trackName')?.title==='Fern' && click(one('.trackPlay'))").await?;
+        until(
+            &window,
+            "one('.trackName')?.title==='Fern' && click(one('.trackPlay'))",
+        )
+        .await?;
         until(&window, "one('footer .artwork img')?.src.startsWith('data:image/webp') && +clock.value>100 && one('.volume').value==='0' && click(one('.toggle'))").await?;
         open_settings(&window, "custom").await?;
         until(&window, "click(one('.swatches .swatch:nth-child(3)'))").await?;
-        until(&window, "one('.saveState svg') && click(one('#cover-background:enabled'))").await?;
+        until(
+            &window,
+            "one('.saveState svg') && click(one('#cover-background:enabled'))",
+        )
+        .await?;
         until(&window, "one('.coverBackground.active') && one('[data-accent-mode=off]')?.ariaPressed==='true' && click(one('[data-accent-mode=artwork]'))").await?;
         until(&window, "one('.saveState svg') && one('.swatches .custom').title.includes('#975EF3') && document.documentElement.style.getPropertyValue('--accent')!=='#975ef3'").await?;
         let bytes = std::fs::read(root.join("preferences.json")).map_err(|e| e.to_string())?;
@@ -745,7 +778,11 @@ fn desktop_spotify_playlist_window() {
         let app = window.app_handle().clone();
         let page =
             crate::catalog::music::spotify_window::open(&app, "37i9dQZF1DXcBWIGoYBM5M").await?;
-        println!("Spotify window: {} tracks of {:?}", page.tracks.len(), page.title);
+        println!(
+            "Spotify window: {} tracks of {:?}",
+            page.tracks.len(),
+            page.title
+        );
         assert!(page.tracks.len() > 10, "expected the public list");
         assert!(page.tracks.iter().all(|row| row.duration_ms.is_some()));
         Ok(())
@@ -757,11 +794,9 @@ fn desktop_spotify_playlist_window() {
 fn desktop_genius_lyrics() {
     run_desktop(|window, _, _| async move {
         let app = window.app_handle().clone();
-        let dom = crate::lyrics::genius_window::fetch(
-            &app,
-            "https://genius.com/Waera-redeye-lyrics",
-        )
-        .await?;
+        let dom =
+            crate::lyrics::genius_window::fetch(&app, "https://genius.com/Waera-redeye-lyrics")
+                .await?;
         assert_eq!(dom.url, "https://genius.com/Waera-redeye-lyrics");
         assert!(dom.title.contains("REDEYE"), "{}", dom.title);
         println!("---8<---\n{}\n---8<---", dom.text);
@@ -798,9 +833,11 @@ fn desktop_logos() {
         .await?;
         let icon = |size: u32| -> Result<isize, String> {
             let hwnd = window.hwnd().map_err(|e| e.to_string())?.0;
+            // SAFETY: query the test window synchronously; no pointer is passed.
             Ok(unsafe { SendMessageW(hwnd, WM_GETICON, size as usize, 0) })
         };
         let original = icon(ICON_BIG)?;
+        // SAFETY: LoadIconW reads a shared icon resource in the test executable.
         let classic = unsafe {
             LoadIconW(
                 GetModuleHandleW(std::ptr::null()),
@@ -998,16 +1035,25 @@ fn desktop_soundcloud_site() {
 fn desktop_source_menu_and_profile() {
     run_desktop(|window, _, _| async move {
         until(&window, "click(one('header .search'))").await?;
-        until(&window, "input && !one('[data-profile],.profileStrip') && click(one('.sourcePicker'))").await?;
+        until(
+            &window,
+            "input && !one('[data-profile],.profileStrip') && click(one('.sourcePicker'))",
+        )
+        .await?;
         until(&window, "one('#source-menu:popover-open [data-service=yandex] svg path')?.getTotalLength()>0 && click(one('#source-menu [data-service=yandex]'))").await?;
         until(&window, "one('.sourcePicker')?.innerText.includes('Яндекс Музыка') && !one('.profileStrip') && click(one('nav button:nth-child(2)'))").await?;
-        until(&window, "one('#library-queue[aria-selected=true]') && click(one('#library-playlists'))").await?;
-        until(&window, "one('#library-playlists[aria-selected=true]') && !one('.library [data-profile],.profileStrip')").await?;
+        until(&window, "one('.library.index #library-queue-card') && !one('.library [data-profile],.profileStrip,.libraryTabs')").await?;
         open_settings(&window, "services").await?;
         until(&window, "['yandex','discord'].every(id=>{const p=one(`.accounts [data-logo-source=${id}] svg path`);return p?.getTotalLength()>0 && getComputedStyle(p).fill==='rgb(221, 96, 61)' && getComputedStyle(p).pointerEvents==='none'})").await?;
-        until(&window, "click(one('.accounts [data-account=yandex] .profileLink'))").await?;
+        until(
+            &window,
+            "click(one('.accounts [data-account=yandex] .profileLink'))",
+        )
+        .await?;
         until(&window, "one('.serviceProfile [data-account=yandex] .primaryLink:enabled') && !one('.profileStrip,.serviceProfile [data-profile],footer')").await?;
-        println!("Search, library and Yandex profile: no strip; source menu and account settings accessible");
+        println!(
+            "Search, library and Yandex profile: no strip; source menu and account settings accessible"
+        );
         Ok(())
     });
 }
@@ -1122,11 +1168,16 @@ fn desktop_account_settings() {
     });
 }
 
-mod frame_pixels;
+mod favorites;
 mod file_metadata;
+mod frame_pixels;
 mod import_lists;
+mod keylock;
 mod listening;
+mod logo_tap;
 mod recommendations;
+mod startup;
+mod updates;
 
 #[test]
 #[ignore = "isolated WebView2; Wallpaper Engine running on the monitor with Sealify"]
@@ -1175,6 +1226,7 @@ fn check_notice_position(
         return Err(format!("Notice is not at {anchor}"));
     }
     let hwnd = popup.hwnd().map_err(|e| e.to_string())?.0;
+    // SAFETY: read the actual style of our own live test popup, not Tao's cached flags.
     let style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
     if style & WS_EX_TOPMOST == 0 {
         return Err("Windows did not place the notice above other windows".into());
@@ -1244,11 +1296,15 @@ fn desktop_ui_scale() {
         open_settings(&window, "custom").await?;
         until(&window, "one('#ui-scale:enabled')?.value==='100'").await?;
         let original = window.inner_size().map_err(|e| e.to_string())?;
-        window.eval(r#"{
+        window
+            .eval(
+                r#"{
             window.initialWidth=innerWidth;
             const scale=document.querySelector('#ui-scale');
             scale.value='125';scale.dispatchEvent(new Event('change',{bubbles:true}));
-        }"#).map_err(|e| e.to_string())?;
+        }"#,
+            )
+            .map_err(|e| e.to_string())?;
         until(&window, "one('.saveState svg') && one('#ui-scale').value==='125' && Math.abs(innerWidth*1.25-window.initialWidth)<2 && one('header').scrollWidth<=innerWidth+1").await?;
         if window.inner_size().map_err(|e| e.to_string())? != original {
             return Err("Zoom resized the outer frame".into());
@@ -1257,11 +1313,15 @@ fn desktop_ui_scale() {
         until(&window, "one('.hero') && !one('.startup')").await?;
         open_settings(&window, "custom").await?;
         until(&window, "one('#ui-scale')?.value==='125' && document.documentElement.style.getPropertyValue('--ui-zoom')==='1.25'").await?;
-        window.set_size(tauri::LogicalSize::new(700, 540)).map_err(|e| e.to_string())?;
+        window
+            .set_size(tauri::LogicalSize::new(700, 540))
+            .map_err(|e| e.to_string())?;
         until(&window, "one('.scaleSetting [role=status]') && one('#ui-scale').value==='125' && Math.abs(innerWidth-700)<=1 && one('.caption .close').getBoundingClientRect().right<=innerWidth").await?;
         window.set_size(original).map_err(|e| e.to_string())?;
         until(&window, "!one('.scaleSetting [role=status]') && document.documentElement.style.getPropertyValue('--ui-zoom')==='1.25'").await?;
-        window.eval("window.dispatchEvent(new KeyboardEvent('keydown',{code:'Digit0',ctrlKey:true}))").map_err(|e|e.to_string())?;
+        window
+            .eval("window.dispatchEvent(new KeyboardEvent('keydown',{code:'Digit0',ctrlKey:true}))")
+            .map_err(|e| e.to_string())?;
         until(&window, "one('.saveState svg') && one('#ui-scale').value==='100' && document.documentElement.style.getPropertyValue('--ui-zoom')==='1'").await?;
         Ok(())
     });
@@ -1289,20 +1349,36 @@ fn desktop_track_notice() {
         .await
         .map_err(|_| "Missing desktop preview")?;
         until(&popup, "one('#notice-window .desktop[data-look=poster][data-wave=bottom][data-buttons=under]') && !one('footer')").await?;
-        until(&popup, "Math.abs(one('.desktop').getBoundingClientRect().width-357.5)<2").await?;
+        until(
+            &popup,
+            "Math.abs(one('.desktop').getBoundingClientRect().width-357.5)<2",
+        )
+        .await?;
         check_notice_position(&window, &popup, "topRight")?;
         until(&window, r#"click(one('[data-notice-scale="150"]'))"#).await?;
         until(&popup, "Math.abs(one('.desktop').getBoundingClientRect().width-429)<2 && one('.dismiss').getBoundingClientRect().right<=innerWidth").await?;
         check_notice_position(&window, &popup, "topRight")?;
         until(&window, "click(one('[data-phase=exit]'))").await?;
         until(&window, "click(one('.motions [data-motion=cascade]'))").await?;
-        until(&window, "click(one('.options [data-notice-accent=palette]'))").await?;
+        until(
+            &window,
+            "click(one('.options [data-notice-accent=palette]'))",
+        )
+        .await?;
         until(&popup, "one('.desktop[data-cover-accent=palette]')").await?;
         popup.eval("document.querySelector('.desktop .keys button').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))").map_err(|e|e.to_string())?;
-        until(&window, "click(one('.piecePanel:popover-open[data-settings-piece=keys] [data-large-keys]'))").await?;
+        until(
+            &window,
+            "click(one('.piecePanel:popover-open[data-settings-piece=keys] [data-large-keys]'))",
+        )
+        .await?;
         until(&popup, "one('.desktop .keys.large')").await?;
         until(&window, "click(one('.piecePanel .icon'))").await?;
-        until(&window, "!one('.piecePanel:popover-open') && click(one('.noticeSettings .details'))").await?;
+        until(
+            &window,
+            "!one('.piecePanel:popover-open') && click(one('.noticeSettings .details'))",
+        )
+        .await?;
         until(&window, "one('dialog[open] [data-position=wave]')").await?;
         window.eval(r#"for(const [selector,value] of [['[data-position=wave]','cover'],['[data-position=buttons]','middle']]) {
             const field=document.querySelector(selector);field.value=value;field.dispatchEvent(new Event('change',{bubbles:true}));
@@ -1323,7 +1399,11 @@ fn desktop_track_notice() {
         open_settings(&window, "notifications").await?;
         until(&window, "click(one('[data-phase=exit]'))").await?;
         until(&window, "one('[data-design=poster]').ariaPressed==='true' && one('.motions [data-motion=cascade]').ariaPressed==='true' && one('[data-position=wave]').value==='cover' && one('[data-position=buttons]').value==='middle' && one('[data-large-keys]').ariaChecked==='true' && one('.options [data-notice-accent=palette]').ariaPressed==='true'").await?;
-        until(&window, r#"one('[data-notice-scale="150"]').ariaPressed==='true'"#).await?;
+        until(
+            &window,
+            r#"one('[data-notice-scale="150"]').ariaPressed==='true'"#,
+        )
+        .await?;
         let sample = super::imports::tests::samples();
         *window
             .state::<super::imports::Imports>()
@@ -1474,6 +1554,7 @@ fn desktop_minimize_playback() {
             window
                 .with_webview(move |webview| {
                     let mut visible = windows_core::BOOL::default();
+                    // SAFETY: called on the WebView2 owner thread with a live output.
                     let result = unsafe { webview.controller().IsVisible(&mut visible) };
                     let _ = tx.send(result.map(|_| visible.as_bool()));
                 })
@@ -1626,6 +1707,46 @@ fn desktop_at_title_search() {
 }
 
 #[test]
+#[ignore = "isolated WebView2: live artist charts and popularity sort, no playback"]
+fn desktop_artist_popularity() {
+    run_desktop(|window, _, _| async move {
+        until(&window, "click(one('header .search'))").await?;
+        until(&window, "input && (input.value='bleood',input.dispatchEvent(new Event('input',{bubbles:true})),true)").await?;
+        until(
+            &window,
+            r#"click(one('.artistResults .artistCard[title="bleood"]'))"#,
+        )
+        .await?;
+        until(&window, "click([...document.querySelectorAll('.profileTabs button')].find(b=>b.textContent==='Треки'))").await?;
+        until(&window, "(() => {const s=one('.trackSort select');if(!s)return false;s.value='popularity';s.dispatchEvent(new Event('change',{bubbles:true}));return true})()").await?;
+        until(&window, r#"!one('.popularityBar .spin') && one('.popularityBar [data-logo-source=apple]') && one('.popularityBar [data-logo-source=yandex]') && click(one('.popularityBar [data-logo-source=yandex]').closest('button'))"#).await?;
+        until(&window, "one('.track .popularityBadge')?.title.includes('Яндекс Музыка') && one('.track .popularityBadge').innerText.includes('№1') && !one('footer')").await?;
+        until(
+            &window,
+            "click(one('.popularityBar [data-logo-source=apple]').closest('button'))",
+        )
+        .await?;
+        until(&window, "one('.track .popularityBadge')?.title.includes('Apple Music') && one('.track .popularityBadge').innerText.includes('№1')").await?;
+        until(
+            &window,
+            "click(one('.popularityBar [data-logo-source=soundcloud]')?.closest('button'))",
+        )
+        .await?;
+        until(&window, "one('.track .popularityBadge')?.title.includes('SoundCloud') && one('.track .popularityBadge').title.includes('прослушивания:') && !one('footer')").await?;
+        until(&window, "click(one('.popularityBar button'))").await?;
+        until(
+            &window,
+            "one('.track .popularityBadge .metric:nth-child(2)') && !one('footer')",
+        )
+        .await?;
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        window.eval_with_callback(r#"({sources:document.querySelector('.popularityBar').innerText,first:Array.from(document.querySelectorAll('main .track'),t=>[t.querySelector('strong').innerText,t.querySelector('.popularityBadge')?.title]).slice(0,4)})"#,move |s|{let _=tx.send(s);}).map_err(|e|e.to_string())?;
+        println!("Artist popularity: {:?}", rx.recv().await);
+        Ok(())
+    });
+}
+
+#[test]
 #[ignore = "live SoundCloud song searches, isolated WebView2 and no playback"]
 fn desktop_song_search() {
     run_desktop(|window, _, _| async move {
@@ -1769,7 +1890,7 @@ fn desktop_discord_link() {
         if !root.ends_with(&id) {
             return Err("Expected an isolated Discord profile".into());
         }
-        open_settings(&window, "accounts").await?;
+        open_settings(&window, "services").await?;
         let link = r#".accounts .discordLink[aria-label="Привязать Discord"]:enabled"#;
         let unlink = r#".accounts .discordLink[aria-label="Отвязать Discord"]:enabled"#;
         until(&window, &format!("click(one('{unlink}'))")).await?;
@@ -1797,7 +1918,7 @@ fn desktop_discord_link() {
         .await?;
         until(&window, "one('.toggle').title==='Воспроизвести'").await?;
 
-        open_settings(&window, "accounts").await?;
+        open_settings(&window, "services").await?;
         let action = format!("!one('header .discordLink') && click(one('{link}'))");
         let click = until(&window, &action);
         let (server, clicked) = tokio::time::timeout(
@@ -1812,6 +1933,8 @@ fn desktop_discord_link() {
             .await
             .map_err(|e| e.to_string())?;
         if card["details"] != "Файл"
+            || card.get("buttons").is_some()
+            || card.get("details_url").is_some()
             || !card["state"]
                 .as_str()
                 .is_some_and(|s| s.starts_with("⏸ На паузе"))
@@ -1834,7 +1957,7 @@ fn desktop_discord_link() {
             let key = logo.asset();
             let selector = match key.strip_prefix("sealify_") {
                 Some(name) => format!("[data-logo-target=taskbar] [data-logo={name}]"),
-                None => ".logos .title button".to_owned(),
+                None => "[data-logo-target=taskbar] [data-logo=classic]".to_owned(),
             };
             until(&window, &format!("click(one('{selector}'))")).await?;
             switch_app(&mut server, app_id)
@@ -1851,11 +1974,7 @@ fn desktop_discord_link() {
             }
         }
         until(&window, "click(one('#settings-services'))").await?;
-        until(
-            &window,
-            "one('.discord[aria-checked=true]') && !one('.discordLink') && click(one('#settings-accounts'))",
-        )
-        .await?;
+        until(&window, "one('.discord[aria-checked=true]')").await?;
         until(&window, &format!("click(one('{unlink}'))")).await?;
         until(&window, &format!("one('{link}')")).await?;
         if file.exists() {
@@ -1892,7 +2011,8 @@ fn desktop_discord_album() {
         .await
         .map_err(|_| "Missing PROTAGONIST in Discord activity")?
         .map_err(|e| e.to_string())?;
-        println!("Captured Discord: bleood / codiene tears / PROTAGONIST; playback advancing");
+        expect_status(&mut presence, "codiene tears", false).await?;
+        println!("Captured Discord: bleood / codiene tears / PROTAGONIST; one track button");
         until(&window, "click(one('.toggle'))").await?;
         expect_status(&mut presence, "codiene tears", true).await?;
         if !presence.borrow().as_ref().unwrap()["state"]
@@ -1907,24 +2027,28 @@ fn desktop_discord_album() {
         if presence.borrow().as_ref().unwrap()["state"] != "PROTAGONIST" {
             return Err("Album missing on resume".into());
         }
-        until(&window, "play('cryn innis coupe')").await?;
+        until(&window, "play('yung vocaloid')").await?;
         until(
             &window,
-            "one('footer .song').title==='cryn innis coupe' && Number(clock.value)>250",
+            "one('footer .song').title==='yung vocaloid' && Number(clock.value)>250",
         )
         .await?;
         tokio::time::timeout(
             Duration::from_secs(6),
             presence.wait_for(|activity| {
                 activity.as_ref().is_some_and(|a| {
-                    a["details"] == "cryn innis coupe" && a["state"] == "haunted hills"
+                    a["details"] == "yung vocaloid"
+                        && a["state"] == "haunted hills"
+                        && a["buttons"][0]["url"]
+                            != "https://soundcloud.com/bleoodbath/codiene-tears-3"
                 })
             }),
         )
         .await
         .map_err(|_| "Missing second album")?
         .map_err(|e| e.to_string())?;
-        println!("Pause, resume and next release: bleood / cryn innis coupe / haunted hills");
+        expect_status(&mut presence, "yung vocaloid", false).await?;
+        println!("Pause, resume and next release: bleood / yung vocaloid / haunted hills");
         Ok(())
     });
 }
@@ -2044,6 +2168,12 @@ fn desktop_music_links() {
     });
 }
 
+async fn find_banner_artist(window: &WebviewWindow) -> Result<(), String> {
+    until(window, "click(one('.hero .solid'))").await?;
+    until(window, "input && document.activeElement===input && (input.value='bleood',input.dispatchEvent(new Event('input',{bubbles:true})),true)").await?;
+    until(window, "click(one('.artistCard[title=bleood]'))").await
+}
+
 #[test]
 #[ignore = "live progressive playback, isolated Archive opt-in, muted audio and captured Discord"]
 fn desktop_primed_album() {
@@ -2071,7 +2201,8 @@ fn desktop_primed_album() {
             "one('.archive input:enabled:checked') && click(one('nav button:first-child'))",
         )
         .await?;
-        until(&window, "!one(':popover-open') && (window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyM'})),click(one('.hero .solid')))").await?;
+        until(&window, "!one(':popover-open') && window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyM'}))").await?;
+        find_banner_artist(&window).await?;
         until(&window,"click([...document.querySelectorAll('.profileTabs button')].find(b=>b.textContent==='Альбомы и EP'))").await?;
         until(&window, "click(one('[data-release=\"6826454370\"]'))").await?;
         until(&window,"row('LEAD NEVER FOLLOW') && row('she loves me i hate her') && (row('LEAD NEVER FOLLOW').scrollIntoView({block:'center'}),true)").await?;
@@ -2300,7 +2431,7 @@ fn desktop_album_tabs() {
         window
             .eval("window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyM'}))")
             .map_err(|e| e.to_string())?;
-        until(&window, "click(one('.hero .solid'))").await?;
+        find_banner_artist(&window).await?;
         until(&window,"click([...document.querySelectorAll('.profileTabs button')].find(b=>b.textContent==='Альбомы и EP'))").await?;
         until(&window, "click(one('[data-release=\"6810510239\"]'))").await?;
         for source in ["yandex", "ytmusic"] {
@@ -2369,13 +2500,17 @@ fn desktop_flow() {
             "one('.flowEditor .strip') && click(one('.flowEditor [data-effect=echo]'))",
         )
         .await?;
-        window.eval(r#"{
+        window
+            .eval(
+                r#"{
             const sliders = document.querySelectorAll('.flowEditor .fades input');
             for (const [i, ms] of [2000, 4200].entries()) {
                 sliders[i].value = ms;
                 sliders[i].dispatchEvent(new Event('input', {bubbles:true}));
             }
-        }"#).map_err(|e| e.to_string())?;
+        }"#,
+            )
+            .map_err(|e| e.to_string())?;
         until(&window, "one('.flowEditor .end.out').offsetLeft < one('.flowEditor .end.in').offsetLeft && one('.flowEditor .duration').textContent.includes('4,2 с')").await?;
         until(&window,"!one('.slot .channel,.legend b') && one('.flowEditor .cursor:not(.guide)') && one('.toggle').title==='Воспроизвести' && click(one('.stems.first [data-stem=instrumental]')) && click(one('.stems:not(.first) [data-stem=vocals]'))").await?;
         until(&window,"one('.stems.first [data-stem=instrumental][aria-pressed=true]') && one('.stems:not(.first) [data-stem=vocals][aria-pressed=true]') && one('.flowEditor .cursor:not(.guide)') && !one('.summaryLine [role=status]')").await?;
@@ -2415,7 +2550,9 @@ fn desktop_flow() {
         until(&window, "click(one('#library-tracks'))").await?;
         until(&window, "one('.track + .flowLink.linked + .track') && one('.flowLink .custom')?.textContent.includes('Эхо') && click(one('.flowLink .custom'))").await?;
         until(&window, "one('.flowEditor[open] [data-effect=echo][aria-pressed=true]') && Array.from(document.querySelectorAll('.flowEditor .fades input'), el=>el.value).join(',')==='2000,4200' && Array.from(document.querySelectorAll('.stems button[aria-pressed=true]'), el=>el.dataset.stem).join(',')==='instrumental,vocals' && click(one('.flowEditor .heading button'))").await?;
-        println!("WAV pair 2 s / 4.2 s: automatic restart, local separation, playback past fade-out, pause, seek and reload OK");
+        println!(
+            "WAV pair 2 s / 4.2 s: automatic restart, local separation, playback past fade-out, pause, seek and reload OK"
+        );
         Ok(())
     });
 }
@@ -2587,14 +2724,22 @@ fn desktop_lyrics_intro() {
 
 fn check_lyrics_sync(fixture: &'static str) {
     run_desktop(move |window, _, _| async move {
-        let audio = super::lyrics::alignment::test_target().join("lyrics-sync-build").join(fixture);
+        let audio = super::lyrics::alignment::test_target()
+            .join("lyrics-sync-build")
+            .join(fixture);
         let repeated = fixture == "repeat.wav";
         let intro = fixture == "intro.wav";
         let tmp = super::imports::tests::samples();
         let file = tmp.0.join("lines.txt");
         let text = "я:\nНичьих не требуя похвал\nСчастлив уж я надеждой сладкой\nЧто дева с трепетом любви\n\nгриша:\nПосмотрит может быть украдкой\nНа песни грешные мои\nУ лукоморья дуб зелёный";
-        let text = if intro { format!("tekst\n{text}") } else if repeated { text.to_owned() } else {
-            format!("Это сообщение для слушателей о нашем следующем концерте и новых песнях\n\n{text}")
+        let text = if intro {
+            format!("tekst\n{text}")
+        } else if repeated {
+            text.to_owned()
+        } else {
+            format!(
+                "Это сообщение для слушателей о нашем следующем концерте и новых песнях\n\n{text}"
+            )
         };
         std::fs::write(&file, text).map_err(|e| e.to_string())?;
         *window
@@ -2614,19 +2759,33 @@ fn check_lyrics_sync(fixture: &'static str) {
             .map_err(|e| e.to_string())?;
         until(&window, "click(one('[data-import=files]'))").await?;
         until(&window, "click(one('.importPanel .trackPlay'))").await?;
-        until(&window, "one('.volume').value==='0' && Number(clock.value)>100 && click(one('footer .toggle'))").await?;
+        until(
+            &window,
+            "one('.volume').value==='0' && Number(clock.value)>100 && click(one('footer .toggle'))",
+        )
+        .await?;
         until(&window, "one('.toggle').title==='Воспроизвести' && (window.pausedAt=clock.value,click(one('footer .artwork')))").await?;
-        until(&window, "one('.lyricsPage .missing') && click(one('.lyricsPage .toolsRow button'))").await?;
+        until(
+            &window,
+            "one('.lyricsPage .missing') && click(one('.lyricsPage .toolsRow button'))",
+        )
+        .await?;
         let count = if repeated || intro { 6 } else { 7 };
         if intro {
             until(&window, "click(one('.quickSync:enabled'))").await?;
             until(&window, "one('.previewKind')?.textContent==='По голосу ≈' && !one('.verse [aria-current]') && one('.rest') && document.querySelectorAll('.line.uncertain').length===6 && click(one('.previewKind').nextElementSibling)").await?;
-            println!("Quick voice preview: six estimated rows, instrumental rest and cancellation OK");
+            println!(
+                "Quick voice preview: six estimated rows, instrumental rest and cancellation OK"
+            );
         }
         until(&window, &format!(r#"one('.plain')?.textContent.includes('У лукоморья') && !one('.plain').textContent.includes(':') && one('.plain').textContent.split('\n').filter(Boolean).length==={count} && click(one('.autoSync:enabled'))"#)).await?;
         if intro {
             until(&window, "one('.previewKind')?.textContent==='По вокалу' && !one('.verse [aria-current]') && !one('.verse').textContent.includes('tekst') && one('.rest') && clock.value===window.pausedAt && click(one('.saveMarks'))").await?;
-            until(&window, "one('.recalculate') && click(one('.verse button'))").await?;
+            until(
+                &window,
+                "one('.recalculate') && click(one('.verse button'))",
+            )
+            .await?;
             until(&window, "Math.abs(+clock.value-17000)<250 && one('.line[aria-current]')?.textContent.includes('Ничьих') && click(one('.rest'))").await?;
             until(&window, "+clock.value>22000 && +clock.value<23500 && one('.rest[aria-current]') && click(one('.rest').nextElementSibling)").await?;
             until(&window, "Math.abs(+clock.value-28280)<350 && one('.line[aria-current]')?.textContent.includes('Посмотрит') && click(one('.recalculate'))").await?;
@@ -2637,31 +2796,61 @@ fn check_lyrics_sync(fixture: &'static str) {
         if repeated {
             until(&window, "one('.previewKind')?.textContent.includes('+2') && document.querySelectorAll('.verse .line').length===8 && clock.value===window.pausedAt && click(document.querySelectorAll('.verse button')[4])").await?;
             until(&window, "Math.abs(Number(clock.value)-7080)<450 && one('.line[aria-current]')?.textContent.includes('Счастлив') && click(one('.saveMarks'))").await?;
-            until(&window, "one('.recalculate') && click(one('footer .artwork'))").await?;
-            until(&window, "!one('.lyricsPage') && click(one('footer .artwork'))").await?;
+            until(
+                &window,
+                "one('.recalculate') && click(one('footer .artwork'))",
+            )
+            .await?;
+            until(
+                &window,
+                "!one('.lyricsPage') && click(one('footer .artwork'))",
+            )
+            .await?;
             until(&window, "one('.offset') && !one('.verse').textContent.includes(':') && document.querySelectorAll('.verse button').length===8 && click(document.querySelectorAll('.verse button')[1])").await?;
             until(&window, "Math.abs(Number(clock.value)-1640)<450 && one('.line[aria-current]')?.textContent.includes('Счастлив') && one('.toggle').title==='Воспроизвести'").await?;
-            println!("Six source rows, eight events: second and first chorus independently seekable after cache round trip");
+            println!(
+                "Six source rows, eight events: second and first chorus independently seekable after cache round trip"
+            );
             return Ok(());
         }
         until(&window, "one('.previewKind')?.textContent.includes('пропущено: 1') && !one('.verse').textContent.includes('сообщение') && document.querySelectorAll('.verse .line').length===6 && clock.value===window.pausedAt && click(one('.verse button:last-child'))").await?;
         until(&window, "Math.abs(Number(clock.value)-9120)<450 && one('.line[aria-current]')?.textContent.includes('У лукоморья') && click(one('.saveMarks'))").await?;
         until(&window, "one('.offset') && click(one('footer .artwork'))").await?;
-        until(&window, "!one('.lyricsPage') && click(one('footer .artwork'))").await?;
+        until(
+            &window,
+            "!one('.lyricsPage') && click(one('footer .artwork'))",
+        )
+        .await?;
         until(&window, "one('.offset') && !one('.autoSync') && one('.line[aria-current]')?.textContent.includes('У лукоморья') && one('.toggle').title==='Воспроизвести'").await?;
         until(&window, "!one('.verse').textContent.includes('сообщение') && document.querySelectorAll('.verse button').length===6").await?;
         until(&window, "one('.verse button') && (one('.verse button').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true})),true)").await?;
         until(&window, "one('.lineEditor input') && (window.nextMark=document.querySelectorAll('.timeline time')[1].textContent,one('.lineEditor input').value='0:01,100',one('.lineEditor input').dispatchEvent(new Event('input',{bubbles:true})),true)").await?;
         until(&window, "one('.timeline time')?.textContent==='0:01,100' && click(one('.saveLineTimes:enabled'))").await?;
         until(&window, "one('.verse') && (clock.value=800,clock.dispatchEvent(new Event('change',{bubbles:true})),true)").await?;
-        until(&window, "+clock.value===800 && !one('.verse [aria-current]') && click(one('footer .artwork'))").await?;
-        until(&window, "!one('.lyricsPage') && click(one('footer .artwork'))").await?;
-        until(&window, "one('.verse') && !one('.verse [aria-current]') && click(one('.editTimes'))").await?;
+        until(
+            &window,
+            "+clock.value===800 && !one('.verse [aria-current]') && click(one('footer .artwork'))",
+        )
+        .await?;
+        until(
+            &window,
+            "!one('.lyricsPage') && click(one('footer .artwork'))",
+        )
+        .await?;
+        until(
+            &window,
+            "one('.verse') && !one('.verse [aria-current]') && click(one('.editTimes'))",
+        )
+        .await?;
         until(&window, "one('.timeline time')?.textContent==='0:01,100' && document.querySelectorAll('.timeline time')[1].textContent===window.nextMark && click(one('.lineEditor .minor'))").await?;
         until(&window, "click(one('.verse button'))").await?;
         until(&window, "+clock.value===1100 && one('.verse [aria-current]')?.textContent.includes('Ничьих') && one('.toggle').title==='Воспроизвести'").await?;
-        println!("First line moved to 1100 ms; no highlight at 800 ms, unchanged next line, paused seek and reopen OK");
-        println!("Plain TXT: omitted unperformed message, six vocal marks, paused seek, save and reopen OK");
+        println!(
+            "First line moved to 1100 ms; no highlight at 800 ms, unchanged next line, paused seek and reopen OK"
+        );
+        println!(
+            "Plain TXT: omitted unperformed message, six vocal marks, paused seek, save and reopen OK"
+        );
         Ok(())
     });
 }
@@ -2710,20 +2899,35 @@ fn desktop_home_quotes() {
 fn desktop_lyrics_whyflow() {
     run_desktop(|window, _, _| async move {
         until(&window, "click(one('header .search'))").await?;
-        window.eval("window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyM'}))").map_err(|e| e.to_string())?;
+        window
+            .eval("window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyM'}))")
+            .map_err(|e| e.to_string())?;
         until(&window, "input && (input.value='https://soundcloud.com/whyflow/thx',input.dispatchEvent(new Event('input',{bubbles:true})),true)").await?;
         until(&window, "click(one('.find [type=submit]'))").await?;
         until(&window, "one('footer .song')?.title.toLowerCase().startsWith('thx') && one('.volume').value==='0' && Number(clock.value)>100 && click(one('footer .toggle'))").await?;
-        until(&window, "one('.toggle').title==='Воспроизвести' && click(one('footer .song'))").await?;
+        until(
+            &window,
+            "one('.toggle').title==='Воспроизвести' && click(one('footer .song'))",
+        )
+        .await?;
         until(&window, "click(one('.description .sectionTitle button'))").await?;
         until(&window, r#"one('.plain')?.textContent.includes('курю сиги на концерте') && one('.plain').textContent.split('\n').filter(Boolean).length===17 && click(one('.autoSync:enabled'))"#).await?;
         println!("whyflow / thx: 17 source lines, paused playback");
-        until_within(&window, "one('.saveMarks,.lyricsPage .warning,.draftTimes')", Duration::from_secs(248)).await?;
+        until_within(
+            &window,
+            "one('.saveMarks,.lyricsPage .warning,.draftTimes')",
+            Duration::from_secs(248),
+        )
+        .await?;
         until(&window, "one('.previewKind')?.textContent.includes('+16') && one('.previewKind').title.includes('шараут') && !one('.lyricsPage .warning') && !one('.verse').textContent.includes('шараут') && document.querySelectorAll('.verse button:not(.rest)').length===32 && click(one('.editTimes'))").await?;
         until(&window, "one('.lineEditor') && (window.times=[...document.querySelectorAll('.timeline time')].map(el=>el.textContent),click(one('.lineEditor .minor')))").await?;
         until(&window, "window.times[0].startsWith('0:11,') && window.times[17].startsWith('1:04,') && one('.rest') && click(one('.saveMarks'))").await?;
         until(&window, "one('.offset') && click(one('footer .artwork'))").await?;
-        until(&window, "!one('.lyricsPage') && click(one('footer .artwork'))").await?;
+        until(
+            &window,
+            "!one('.lyricsPage') && click(one('footer .artwork'))",
+        )
+        .await?;
         until(&window, "one('.offset') && click(one('.editTimes'))").await?;
         until(&window, "one('.lineEditor') && JSON.stringify(window.times)===JSON.stringify([...document.querySelectorAll('.timeline time')].map(el=>el.textContent))").await?;
         println!("whyflow / thx: editable preview, save and exact timeline round trip OK");
@@ -2736,20 +2940,35 @@ fn desktop_lyrics_whyflow() {
 fn desktop_lyrics_formanta() {
     run_desktop(|window, _, _| async move {
         until(&window, "click(one('header .search'))").await?;
-        window.eval("window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyM'}))").map_err(|e| e.to_string())?;
+        window
+            .eval("window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyM'}))")
+            .map_err(|e| e.to_string())?;
         until(&window, "input && (input.value='https://soundcloud.com/transgendersoulja/formanta',input.dispatchEvent(new Event('input',{bubbles:true})),true)").await?;
         until(&window, "click(one('.find [type=submit]'))").await?;
         until(&window, "one('footer .song')?.title.startsWith('Форманта') && one('.volume').value==='0' && Number(clock.value)>100 && click(one('footer .toggle'))").await?;
-        until(&window, "one('.toggle').title==='Воспроизвести' && click(one('footer .song'))").await?;
+        until(
+            &window,
+            "one('.toggle').title==='Воспроизвести' && click(one('footer .song'))",
+        )
+        .await?;
         until(&window, "click(one('.description .sectionTitle button'))").await?;
         until(&window, r#"one('.sourceName')?.textContent==='SoundCloud · Из описания' && one('.plain')?.textContent.split('\n').filter(Boolean).length===28 && !/над микро|prod fumiko/i.test(one('.plain').textContent)"#).await?;
         println!("Formanta: 28 lines, no introductory note or producer credits");
         if std::env::var_os("SEALIFY_TEST_ALIGN").is_some() {
             until(&window, "click(one('.lyricsPage .autoSync'))").await?;
-            until_within(&window, "one('.lyricsPage .saveMarks,.lyricsPage .warning')", Duration::from_secs(200)).await?;
+            until_within(
+                &window,
+                "one('.lyricsPage .saveMarks,.lyricsPage .warning')",
+                Duration::from_secs(200),
+            )
+            .await?;
             until(&window, "one('.previewKind')?.textContent.includes('По вокалу') && document.querySelectorAll('.verse button:not(.rest)').length>=28 && !/над микро|prod fumiko/i.test(one('.verse').textContent) && click(one('.saveMarks'))").await?;
             until(&window, "one('.offset') && click(one('.goBack'))").await?;
-            until(&window, "one('.trackPage') && click(one('footer .artwork'))").await?;
+            until(
+                &window,
+                "one('.trackPage') && click(one('footer .artwork'))",
+            )
+            .await?;
             until(&window, "one('.offset') && document.querySelectorAll('.verse button:not(.rest)').length>=28 && !/над микро|prod fumiko/i.test(one('.verse').textContent)").await?;
             println!("Formanta: vocal timeline saved and reopened");
         }
@@ -2762,7 +2981,9 @@ fn desktop_lyrics_formanta() {
 fn desktop_lyrics_description() {
     run_desktop(|window, _, _| async move {
         until(&window, "click(one('header .search'))").await?;
-        window.eval("window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyM'}))").map_err(|e| e.to_string())?;
+        window
+            .eval("window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyM'}))")
+            .map_err(|e| e.to_string())?;
         until(&window, "input && (input.value='https://soundcloud.com/transgendersoulja/hns-rap-1111',input.dispatchEvent(new Event('input',{bubbles:true})),true)").await?;
         until(&window, "click(one('.find [type=submit]'))").await?;
         until(&window, "one('footer .song')?.title.startsWith('hns rap 1111') && one('.volume').value==='0' && Number(clock.value)>100 && (window.bar=one('footer'),click(one('footer .song')))").await?;
@@ -2770,20 +2991,46 @@ fn desktop_lyrics_description() {
         let extracted = r#"one('.sourceName')?.textContent==='SoundCloud · Из описания' && one('.lyricsPage .plain')?.textContent.split('\n\n').length===2 && one('.plain').textContent.split('\n').filter(Boolean).length===20 && one('.plain').textContent.includes('@') && !one('.plain').textContent.includes('t.me/') && window.bar===one('footer')"#;
         until(&window, extracted).await?;
         until(&window, "click(one('.goBack'))").await?;
-        until(&window, "one('.trackPage') && click(one('footer .artwork'))").await?;
+        until(
+            &window,
+            "one('.trackPage') && click(one('footer .artwork'))",
+        )
+        .await?;
         until(&window, extracted).await?;
-        println!("SoundCloud: description to lyrics, 20 lines in two verses, inline mention, no Telegram links, reopen OK");
+        println!(
+            "SoundCloud: description to lyrics, 20 lines in two verses, inline mention, no Telegram links, reopen OK"
+        );
         if std::env::var_os("SEALIFY_TEST_ALIGN").is_some() {
             until(&window, "click(one('.lyricsPage .autoSync'))").await?;
-            until_within(&window, "one('.lyricsPage .saveMarks,.lyricsPage .warning')", Duration::from_secs(160)).await?;
+            until_within(
+                &window,
+                "one('.lyricsPage .saveMarks,.lyricsPage .warning')",
+                Duration::from_secs(160),
+            )
+            .await?;
             until(&window, "one('.lyricsPage .saveMarks') || one('.lyricsPage .warning')?.textContent.includes('уверенно')").await?;
-            if until_within(&window, "one('.lyricsPage .warning')", Duration::from_millis(250)).await.is_ok() {
+            if until_within(
+                &window,
+                "one('.lyricsPage .warning')",
+                Duration::from_millis(250),
+            )
+            .await
+            .is_ok()
+            {
                 until(&window, extracted).await?;
                 println!("Alignment: low confidence on the mix; unchanged reading retained");
             } else {
                 until(&window, "document.querySelectorAll('.lyricsPage .verse button:not(.rest)').length>=20 && (window.performed=document.querySelectorAll('.lyricsPage .verse button').length,click(one('.lyricsPage .saveMarks')))").await?;
-                until(&window, "one('.lyricsPage .offset') && click(one('.goBack'))").await?;
-                until(&window, "one('.trackPage') && click(one('footer .artwork'))").await?;
+                until(
+                    &window,
+                    "one('.lyricsPage .offset') && click(one('.goBack'))",
+                )
+                .await?;
+                until(
+                    &window,
+                    "one('.trackPage') && click(one('footer .artwork'))",
+                )
+                .await?;
                 until(&window, "one('.lyricsPage .offset') && document.querySelectorAll('.lyricsPage .verse button').length===window.performed").await?;
                 println!("Alignment: timeline saved and reopened, timing accuracy not measured");
             }
@@ -2834,9 +3081,21 @@ fn desktop_lyrics_cascade() {
         until(&window, "one('footer .song')?.title==='cascade' && one('.volume').value==='0' && Number(clock.value)>100 && (window.at=Number(clock.value),click(one('footer .artwork')))").await?;
         let text = r#"one('.lyricsPage .performer')?.textContent.includes('лаф') && one('.lyricsPage .sourceName')?.textContent.includes('Genius') && one('.lyricsPage .plain')?.textContent.split('\n').filter(Boolean).length>5"#;
         until_within(&window, text, Duration::from_secs(35)).await?;
-        until(&window, "Number(clock.value)>window.at && click(one('.toggle'))").await?;
-        until(&window, "one('.toggle').title==='Воспроизвести' && click(one('.goBack'))").await?;
-        until(&window, "!one('.lyricsPage') && click(one('footer .artwork'))").await?;
+        until(
+            &window,
+            "Number(clock.value)>window.at && click(one('.toggle'))",
+        )
+        .await?;
+        until(
+            &window,
+            "one('.toggle').title==='Воспроизвести' && click(one('.goBack'))",
+        )
+        .await?;
+        until(
+            &window,
+            "!one('.lyricsPage') && click(one('footer .artwork'))",
+        )
+        .await?;
         until(&window, text).await?;
         println!("лаф / cascade: Genius lyrics displayed during playback and reopened from cache");
         Ok(())
@@ -2868,6 +3127,10 @@ fn desktop_lyrics_rapid() {
 fn desktop_navigation() {
     run_desktop(|window, _, _| async move {
         until(&window, "one('main[aria-busy=false]') && !one('.startup')").await?;
+        until(&window, "click(one('.hero .solid'))").await?;
+        until(&window, "input && document.activeElement===input && !input.value && click(one('nav button:nth-child(3)'))").await?;
+        until(&window, "one('.settingsPage > .tabBar:first-child') && !one('#settings-heading') && click(one('nav button:first-child'))").await?;
+        until(&window, "one('.hero')").await?;
         let stress = std::env::var_os("SEALIFY_TEST_GLASS").is_some();
         if stress {
             until(&window, "document.documentElement.dataset.outline==='36:28' && click(one('.caption .maximize'))").await?;
@@ -2931,7 +3194,7 @@ fn desktop_navigation() {
         if stress {
             until(&window, "click(one('.caption .maximize'))").await?;
             until(&window, "!one('.caption.maximized') && innerWidth===1160 && click(one('nav button:nth-child(2)'))").await?;
-            open_builtins(&window).await?;
+            open_playlists(&window).await?;
             resize_trace(&window, Some(28)).await?;
         }
         Ok(())
@@ -2981,18 +3244,27 @@ async fn resize_trace(window: &WebviewWindow, radius: Option<u8>) -> Result<(), 
     check_native_outline(window, radius)
 }
 
-async fn open_builtins(window: &WebviewWindow) -> Result<(), String> {
+fn seed_online_playlist(profile: &std::path::Path) {
+    let lists = serde_json::json!([{
+        "url":"https://soundcloud.com/test/sets/songs", "title":"Из сети",
+        "tracks":[{"title":"йогуртт","artist":"капустные эпизоды","widgetId":"2115343464",
+                   "durationMs":104725,"url":"https://soundcloud.com/k4pust4g4ng/jogurt-angeshk-kuriniiiv"}]
+    }]);
+    std::fs::write(profile.join("playlists.json"), lists.to_string()).unwrap();
+}
+
+async fn open_playlists(window: &WebviewWindow) -> Result<(), String> {
     until(window, "click(one('#library-playlists'))").await?;
     until(
         window,
-        "document.querySelectorAll('[data-group=builtin] .playlistCard').length===8",
+        "one('#library-favorites') && !one('[data-group=builtin],.libraryTabs .pins')",
     )
     .await
 }
 
 async fn check_empty_collections(window: &WebviewWindow) -> Result<(), String> {
     until(window, "click(one('#library-playlists'))").await?;
-    until(window, "parseInt(one('#library-favorites small')?.textContent)===0 && click(one('#library-queue'))").await?;
+    until(window, "parseInt(one('#library-favorites small')?.textContent)===0 && click(one('#library-queue-card'))").await?;
     until(
         window,
         "parseInt(one('.queueTools .totals')?.textContent)===0 && !one('footer')",
@@ -3003,17 +3275,31 @@ async fn check_empty_collections(window: &WebviewWindow) -> Result<(), String> {
 #[test]
 #[ignore = "isolated WebView2: create and restore a mixed playlist without playback"]
 fn desktop_panorama() {
-    run_desktop(|window, id, _| async move {
-        let root = window.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    run_with_profile(false, seed_online_playlist, |window, id, _| async move {
+        let root = window
+            .path()
+            .app_local_data_dir()
+            .map_err(|e| e.to_string())?;
         assert!(root.ends_with(&id) && id.starts_with("app.sealify.test-"));
         let sample = super::imports::tests::samples();
-        *window.state::<super::imports::Imports>().selection.lock().unwrap() =
-            Some(vec![sample.0.join("Файл.WAV")]);
+        *window
+            .state::<super::imports::Imports>()
+            .selection
+            .lock()
+            .unwrap() = Some(vec![sample.0.join("Файл.WAV")]);
         until(&window, "click(one('nav button:nth-child(2)'))").await?;
-        until(&window, "one('.playingCard') && click(one('#library-import'))").await?;
+        until(
+            &window,
+            "one('.fixedPair') && click(one('#library-import'))",
+        )
+        .await?;
         until(&window, "click(one('[data-import=files]'))").await?;
-        until(&window, "one('.importPanel .trackName')?.title==='Файл' && click(one('.libraryHead .create:enabled'))").await?;
-        until(&window, "one('#library-create[aria-selected=true]') && !one('dialog[open]') && click(one('.composer .entry'))").await?;
+        until(&window, "one('.importPanel .trackName')?.title==='Файл' && click(one('.libraryBar .create:enabled'))").await?;
+        until(
+            &window,
+            "one('#library-create') && !one('dialog[open]') && click(one('.composer .entry'))",
+        )
+        .await?;
         window.eval(r#"{
             for(const [field,text] of [['.fields input[type=text]','Панорама'],['textarea','На закате'],['.tagField input','инди,Поп,поп']]){
                 const el=document.querySelector('.editor '+field);
@@ -3028,43 +3314,73 @@ fn desktop_panorama() {
                 picker.files=transfer.files;picker.dispatchEvent(new Event('change',{bubbles:true}));
             });
         }"#).map_err(|e| e.to_string())?;
-        until(&window, "one('.composer .clearCover') && click(one('#library-playlists'))").await?;
+        until(
+            &window,
+            "one('.composer .clearCover') && click(one('#library-playlists'))",
+        )
+        .await?;
         until(&window, "one('#library-queue-card') && one('#library-tracks strong')?.textContent==='скачэные' && !one('#library-create,.composer') && one('.libraryHead .create')?.textContent.includes('Продолжить создание') && click(one('.libraryHead .create:enabled'))").await?;
         until(&window, "one('.composer .clearCover') && one('.composer .entry[aria-pressed=true]') && click(one('.composer .bottom .solid:enabled'))").await?;
-        until(&window, "one('.personal .trackName')?.title==='Файл' && !one('footer')").await?;
-        open_builtins(&window).await?;
-        until(&window, "click(one('[data-group=builtin] .playlistCard .list'))").await?;
+        until(
+            &window,
+            "one('.personal .trackName')?.title==='Файл' && !one('footer')",
+        )
+        .await?;
+        open_playlists(&window).await?;
+        until(
+            &window,
+            "click(one('[data-group=mine] .playlistCard:last-child .list'))",
+        )
+        .await?;
         until(&window, "click(one('.hit .trackMore'))").await?;
         until(&window, "click([...document.querySelectorAll('#track-menu button')].find(b=>b.textContent.includes('Добавить в плейлист')))").await?;
         until(&window, "click(one('.editor[open] .entry:enabled'))").await?;
-        until(&window, "!one('.editor') && click(one('.mixTools .back'))").await?;
+        until(&window, "!one('.editor,.libraryBar') && one('.personal .actions') && click(one('#library-playlists'))").await?;
         until(&window, "one('[data-group=mine] strong')?.textContent==='Панорама' && click(one('[data-group=mine] .pin:enabled'))").await?;
-        until(&window, "one('.pin[aria-pressed=true]:enabled') && one('.libraryTabs .pins img') && one('.sortField select')").await?;
+        until(&window, "one('.pin[aria-pressed=true]:enabled') && one('header .pins img') && one('.sortField select')").await?;
         let data: serde_json::Value = serde_json::from_slice(
             &std::fs::read(root.join("shelves.json")).map_err(|e| e.to_string())?,
-        ).map_err(|e| e.to_string())?;
+        )
+        .map_err(|e| e.to_string())?;
         assert_eq!(data["pins"][0], data["personal"][0]["key"]);
         let details = &data["details"][data["pins"][0].as_str().unwrap()];
         assert_eq!(details["tags"], serde_json::json!(["инди", "Поп"]));
         assert_eq!(details["description"], "На закате");
-        assert!(details["cover"].as_str().unwrap().starts_with("data:image/webp;base64,"));
+        assert!(
+            details["cover"]
+                .as_str()
+                .unwrap()
+                .starts_with("data:image/webp;base64,")
+        );
         let tracks = &data["personal"][0]["tracks"];
         assert_eq!(tracks[0]["local"].as_str().unwrap().len(), 64);
         assert!(tracks[1]["track"]["widgetId"].is_string());
-        assert!(!root.join("playlists.json").exists());
-        until(&window, "click(one('#library-favorites + .specialPin:enabled'))").await?;
-        until(&window, "one('#library-pin-1')?.ariaLabel==='Любимые' && click(one('#library-pin-0'))").await?;
-        until(&window, "one('#library-pin-0[aria-selected=true]') && one('.playlistActions [aria-pressed=true]:enabled')").await?;
+        assert!(root.join("playlists.json").exists());
+        until(
+            &window,
+            "click(one('#library-favorites + .specialPin:enabled'))",
+        )
+        .await?;
+        until(&window, "one('#library-pin-1')?.ariaLabel==='Любимые' && !one('header [data-pin] span') && one('#library-tracks + .specialPin:disabled') && click(one('#library-pin-0'))").await?;
+        until(&window, "one('#library-pin-0[aria-selected=true] span')?.textContent==='Панорама' && !one('#library-pin-1 span,nav [aria-current]') && one('.playlistActions [aria-pressed=true]:enabled')").await?;
         window.eval(r#"document.querySelector('#library-pin-0').dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight',code:'ArrowRight',shiftKey:true,bubbles:true,cancelable:true}))"#).map_err(|e| e.to_string())?;
-        until(&window, "one('#library-pin-0')?.ariaLabel==='Любимые' && one('#library-pin-1[aria-selected=true]')?.ariaLabel==='Панорама' && one('#library-content').getAttribute('aria-labelledby')==='library-pin-1' && getComputedStyle(one('.libraryTabs')).outlineStyle==='none'").await?;
+        until(&window, "one('#library-pin-0')?.ariaLabel==='Любимые' && one('header #library-pin-1[aria-selected=true]')?.ariaLabel==='Панорама' && one('#library-content').ariaLabel==='Панорама' && !one('.libraryTabs')").await?;
         let reordered: serde_json::Value = serde_json::from_slice(
             &std::fs::read(root.join("shelves.json")).map_err(|e| e.to_string())?,
-        ).map_err(|e| e.to_string())?;
-        assert_eq!(reordered["pins"], serde_json::json!(["system:favorites", data["pins"][0]]));
+        )
+        .map_err(|e| e.to_string())?;
+        assert_eq!(
+            reordered["pins"],
+            serde_json::json!(["system:favorites", data["pins"][0]])
+        );
         assert_eq!(reordered["personal"], data["personal"]);
         assert_eq!(reordered["details"], data["details"]);
         window.reload().map_err(|e| e.to_string())?;
-        until(&window, "one('.hero') && click(one('nav button:nth-child(2)'))").await?;
+        until(
+            &window,
+            "one('.hero') && click(one('nav button:nth-child(2)'))",
+        )
+        .await?;
         until(&window, "click(one('#library-playlists'))").await?;
         until(&window, "one('.pin[aria-pressed=true]') && one('#library-pin-0')?.ariaLabel==='Любимые' && one('#library-pin-1')?.ariaLabel==='Панорама' && click(one('#library-pin-1'))").await?;
         until(&window, "one('.personal .trackName')?.title==='Файл' && document.querySelectorAll('.personal .track').length===2 && !one('footer')").await?;
@@ -3078,7 +3394,7 @@ fn desktop_panorama() {
 fn desktop_resize() {
     run_desktop(|window, _, _| async move {
         until(&window, "one('main[aria-busy=false]') && !one('.startup') && click(one('nav button:nth-child(2)'))").await?;
-        open_builtins(&window).await?;
+        open_playlists(&window).await?;
         resize_trace(&window, None).await
     });
 }
@@ -3090,34 +3406,59 @@ fn desktop_youtube_source() {
         let app = window.app_handle();
         let root = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
         assert!(root.ends_with(&id) && id.starts_with("app.sealify.test-"));
-        until(&window,"one('main[aria-busy=false]')").await?;
+        until(&window, "one('main[aria-busy=false]')").await?;
         let original = "https://music.yandex.ru/album/43964694/track/155796931";
         let track = serde_json::from_value(serde_json::json!({
             "url":original,"artist":"Sealify Studio","title":"Bookmark",
             "catalog":{"provider":"yandex","downloadable":false}
-        })).unwrap();
-        super::library::set_favorite(app.clone(),track,true).await?;
-        let dir = super::library::folder(app,original)?;
+        }))
+        .unwrap();
+        super::library::set_favorite(app.clone(), track, true).await?;
+        let dir = super::library::folder(app, original)?;
         let before = std::fs::read(dir.join("track.json")).unwrap();
-        window.reload().map_err(|e|e.to_string())?;
-        until(&window,"one('main[aria-busy=false]') && click(one('nav button:nth-child(2)'))").await?;
-        until(&window,"click(one('#library-playlists'))").await?;
-        until(&window,"click(one('#library-favorites'))").await?;
-        window.eval("window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyM'}))").map_err(|e|e.to_string())?;
-        until(&window,"click(one('.library .trackMore'))").await?;
+        window.reload().map_err(|e| e.to_string())?;
+        until(
+            &window,
+            "one('main[aria-busy=false]') && click(one('nav button:nth-child(2)'))",
+        )
+        .await?;
+        until(&window, "click(one('#library-playlists'))").await?;
+        until(&window, "click(one('#library-favorites'))").await?;
+        window
+            .eval("window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyM'}))")
+            .map_err(|e| e.to_string())?;
+        until(&window, "click(one('.library .trackMore'))").await?;
         until(&window,"click([...document.querySelectorAll('#track-menu button')].find(b=>b.textContent.includes('Источник звука')))").await?;
         until(&window,"one('.audioSourceDialog input') && (window.link=one('.audioSourceDialog input'),link.value='https://youtu.be/BnPSlU0EimI?si=share',link.dispatchEvent(new Event('input',{bubbles:true})),true)").await?;
-        until(&window,"click(one('.audioSourceDialog form button:enabled'))").await?;
+        until(
+            &window,
+            "click(one('.audioSourceDialog form button:enabled'))",
+        )
+        .await?;
         until(&window,"one('.audioSourceDialog [data-logo-source=youtube]') && click(one('.audioSourceDialog .solid:enabled'))").await?;
         until(&window,"!one('.audioSourceDialog') && one('.trackName').dataset.source==='youtube' && !one('footer') && click(one('.trackPlay'))").await?;
-        until(&window,"one('footer .song')?.title==='Bookmark' && one('footer .songInfo .liked')").await?;
-        until(&window,"one('.serviceFrame iframe')?.src.includes('youtube.com/embed/BnPSlU0EimI')").await?;
-        until(&window,"one('footer .provider')?.textContent.trim()==='YouTube'").await?;
-        until(&window,"+clock.value>500 && click(one('footer .toggle'))").await?;
-        until(&window,"one('footer .toggle').title==='Воспроизвести'").await?;
-        assert_eq!(before,std::fs::read(dir.join("track.json")).unwrap());
+        until(
+            &window,
+            "one('footer .song')?.title==='Bookmark' && one('footer .songInfo .liked')",
+        )
+        .await?;
+        until(
+            &window,
+            "one('.serviceFrame iframe')?.src.includes('youtube.com/embed/BnPSlU0EimI')",
+        )
+        .await?;
+        until(
+            &window,
+            "one('footer .provider')?.textContent.trim()==='YouTube'",
+        )
+        .await?;
+        until(&window, "+clock.value>500 && click(one('footer .toggle'))").await?;
+        until(&window, "one('footer .toggle').title==='Воспроизвести'").await?;
+        assert_eq!(before, std::fs::read(dir.join("track.json")).unwrap());
         assert!(super::library::audio_file(&dir).is_none());
-        println!("YouTube: direct link confirmed, playback clock advanced under the original Yandex bookmark, pause OK");
+        println!(
+            "YouTube: direct link confirmed, playback clock advanced under the original Yandex bookmark, pause OK"
+        );
         Ok(())
     });
 }
@@ -3126,7 +3467,10 @@ fn desktop_youtube_source() {
 #[ignore = "isolated WebView2: swap two downloaded WAVs while keeping the original bookmark"]
 fn desktop_audio_sources() {
     run_desktop(|window, id, _| async move {
-        let root = window.path().app_local_data_dir().map_err(|e| e.to_string())?;
+        let root = window
+            .path()
+            .app_local_data_dir()
+            .map_err(|e| e.to_string())?;
         assert!(root.ends_with(&id) && id.starts_with("app.sealify.test-"));
         let app = window.app_handle();
         let original = "https://music.yandex.ru/album/54/track/321";
@@ -3139,43 +3483,62 @@ fn desktop_audio_sources() {
             let track = serde_json::from_value(serde_json::json!({
                 "url":url,"artist":"Sealify Studio","title":"North","durationMs":seconds*1000,
                 "catalog":{"provider":provider,"downloadable":false}
-            })).unwrap();
+            }))
+            .unwrap();
             super::library::set_favorite(app.clone(), track, true).await?;
-            std::fs::write(folder.join("audio.wav"), super::imports::tests::silence(seconds)).unwrap();
+            std::fs::write(
+                folder.join("audio.wav"),
+                super::imports::tests::silence(seconds),
+            )
+            .unwrap();
         }
         let original_info = file("track.json");
         let original_audio = file("audio.wav");
         let library = "one('main[aria-busy=false]') && click(one('nav button:nth-child(2)'))";
         let menu = "click([...document.querySelectorAll('#track-menu button')].find(b=>b.textContent.includes('Источник звука')))";
         window.reload().map_err(|e| e.to_string())?;
-        until(&window,library).await?;
-        until(&window,"click(one('#library-playlists'))").await?;
-        until(&window,"click(one('#library-favorites'))").await?;
+        until(&window, library).await?;
+        until(&window, "click(one('#library-playlists'))").await?;
+        until(&window, "click(one('#library-favorites'))").await?;
         until(&window,"click(one('.library .trackName[data-source=yandex]')?.closest('.track')?.querySelector('.trackMore'))").await?;
-        until(&window,menu).await?;
-        until(&window,"click(one('.audioSourceDialog [data-logo-source=hearthis]')?.closest('button'))").await?;
-        until(&window,"click(one('.audioSourceDialog .solid:enabled'))").await?;
+        until(&window, menu).await?;
+        until(
+            &window,
+            "click(one('.audioSourceDialog [data-logo-source=hearthis]')?.closest('button'))",
+        )
+        .await?;
+        until(&window, "click(one('.audioSourceDialog .solid:enabled'))").await?;
         until(&window,"!one('.audioSourceDialog') && !one('footer') && document.querySelectorAll('.library .trackName[data-source=hearthis]').length===2").await?;
-        let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(root.join("audio-sources.json")).unwrap()).unwrap();
-        assert_eq!(saved[original]["track"]["url"],other);
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(root.join("audio-sources.json")).unwrap())
+                .unwrap();
+        assert_eq!(saved[original]["track"]["url"], other);
         window.reload().map_err(|e| e.to_string())?;
-        until(&window,library).await?;
-        until(&window,"click(one('#library-playlists'))").await?;
-        until(&window,"click(one('#library-favorites'))").await?;
-        until(&window,"document.querySelectorAll('.library .trackName[data-source=hearthis]').length===2").await?;
-        window.eval("window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyM'}))").map_err(|e|e.to_string())?;
+        until(&window, library).await?;
+        until(&window, "click(one('#library-playlists'))").await?;
+        until(&window, "click(one('#library-favorites'))").await?;
+        until(
+            &window,
+            "document.querySelectorAll('.library .trackName[data-source=hearthis]').length===2",
+        )
+        .await?;
+        window
+            .eval("window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyM'}))")
+            .map_err(|e| e.to_string())?;
         until(&window,"click([...document.querySelectorAll('.library .track')].find(t=>t.querySelector('time')?.textContent==='0:18')?.querySelector('.trackPlay'))").await?;
         until(&window,"+clock.max===19000 && +clock.value>500 && one('footer .song').title==='North' && one('footer .provider')?.textContent==='HearThis' && click(one('footer .toggle'))").await?;
         until(&window,"one('footer .toggle').title==='Воспроизвести' && (window.at=+clock.value,click(one('.library .track.current .trackMore')))").await?;
-        until(&window,menu).await?;
-        until(&window,"click(one('.audioSourceDialog .choice'))").await?;
-        until(&window,"click(one('.audioSourceDialog .solid:enabled'))").await?;
+        until(&window, menu).await?;
+        until(&window, "click(one('.audioSourceDialog .choice'))").await?;
+        until(&window, "click(one('.audioSourceDialog .solid:enabled'))").await?;
         until(&window,"!one('.audioSourceDialog') && +clock.value===window.at && one('footer .toggle').title==='Воспроизвести' && click(one('footer .toggle'))").await?;
         until(&window,"+clock.max===18000 && +clock.value>window.at && one('footer .provider')?.textContent==='Яндекс Музыка' && one('footer .songInfo .liked')").await?;
-        assert_eq!(file("track.json"),original_info);
-        assert_eq!(file("audio.wav"),original_audio);
+        assert_eq!(file("track.json"), original_info);
+        assert_eq!(file("audio.wav"), original_audio);
         assert!(dir.join("liked").is_file());
-        println!("Two WAVs: 18s bookmark, 19s playback, persistence, paused reset, seek and original files OK");
+        println!(
+            "Two WAVs: 18s bookmark, 19s playback, persistence, paused reset, seek and original files OK"
+        );
         Ok(())
     });
 }
@@ -3184,30 +3547,50 @@ fn desktop_audio_sources() {
 #[ignore = "isolated WebView2: count real WAV playback across pause, replay and reload"]
 fn desktop_play_counts() {
     run_desktop(|window, id, _| async move {
-        let root = window.path().app_local_data_dir().map_err(|e| e.to_string())?;
+        let root = window
+            .path()
+            .app_local_data_dir()
+            .map_err(|e| e.to_string())?;
         assert!(root.ends_with(&id) && id.starts_with("app.sealify.test-"));
         let sample = super::imports::tests::samples();
-        *window.state::<super::imports::Imports>().selection.lock().unwrap() =
-            Some(vec![sample.0.join("Файл.WAV")]);
+        *window
+            .state::<super::imports::Imports>()
+            .selection
+            .lock()
+            .unwrap() = Some(vec![sample.0.join("Файл.WAV")]);
         until(&window, "click(one('nav button:nth-child(2)'))").await?;
         until(&window, "click(one('#library-import'))").await?;
-        window.eval("window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyM'}))")
+        window
+            .eval("window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyM'}))")
             .map_err(|e| e.to_string())?;
         until(&window, "click(one('[data-import=files]'))").await?;
         until(&window, "one('.track .playCount')?.textContent.trim()==='0' && click(one('.importPanel .trackPlay'))").await?;
         until(&window, "+clock.value>900 && one('.track .playCount').textContent.trim()==='0' && click(one('footer .toggle'))").await?;
-        until(&window, "one('footer .toggle').title==='Воспроизвести' && click(one('footer .toggle'))").await?;
+        until(
+            &window,
+            "one('footer .toggle').title==='Воспроизвести' && click(one('footer .toggle'))",
+        )
+        .await?;
         until(&window, "one('.track .playCount').textContent.trim()==='1' && +clock.value>=6000 && click(one('.track .icon[aria-label=\\\"Любимые в Sealify\\\"]'))").await?;
-        until(&window, "one('.track .liked') && click(one('#library-playlists'))").await?;
+        until(
+            &window,
+            "one('.track .liked') && click(one('#library-playlists'))",
+        )
+        .await?;
         until(&window, "click(one('#library-favorites'))").await?;
         until(&window, "one('.track .playCount')?.textContent.trim()==='1' && click(one('.collectionHeading .solid'))").await?;
-        until(&window, "one('.track .playCount').textContent.trim()==='2' && click(one('footer .toggle'))").await?;
+        until(
+            &window,
+            "one('.track .playCount').textContent.trim()==='2' && click(one('footer .toggle'))",
+        )
+        .await?;
         until(&window, "one('footer .toggle').title==='Воспроизвести'").await?;
         window.reload().map_err(|e| e.to_string())?;
         until(&window, "one('main[aria-busy=false]') && one('main .track .playCount')?.textContent.trim()==='2' && !one('footer')").await?;
         let data: serde_json::Value = serde_json::from_slice(
             &std::fs::read(root.join("play-counts.json")).map_err(|e| e.to_string())?,
-        ).map_err(|e| e.to_string())?;
+        )
+        .map_err(|e| e.to_string())?;
         let rows = data.as_object().unwrap();
         assert_eq!(rows.len(), 1);
         let (key, row) = rows.iter().next().unwrap();
@@ -3275,10 +3658,21 @@ fn desktop_imports() {
         until(&window, "click(one('#library-playlists'))").await?;
         until(&window, "click(one('#library-favorites'))").await?;
         until(&window,"one('#library-content .trackName')?.title==='Из архива' && click(one('#library-content .trackPlay'))").await?;
-        until(&window,"one('.toggle').title==='Пауза' && click(one('footer .queueLink'))").await?;
+        until(
+            &window,
+            "one('.toggle').title==='Пауза' && click(one('footer .queueLink'))",
+        )
+        .await?;
         until(&window,"one('.queueOrigin strong')?.textContent==='Любимые' && document.querySelectorAll('#library-content .track').length===1 && one('.track.current .trackName')?.title==='Из архива'").await?;
         until(&window, "click(one('nav button:first-child'))").await?;
-        until(&window, "one('.hero + .sectionHead h2')?.textContent==='Недавно слушали' && !one('.shelf') && Array.from(document.querySelectorAll('main .trackName'),e=>e.title).join('|')==='Из архива|В папке|Файл' && window.transport===one('footer')").await?;
+        until(&window, "one('.homeRecent h2')?.textContent==='Недавно слушали' && Array.from(document.querySelectorAll('.homeRecent .trackName'),e=>e.title).join('|')==='Из архива|В папке|Файл' && window.transport===one('footer')").await?;
+        until(&window, r#"one('.homeLikes .liked') && click(one('.homeLikes [aria-label="Добавить в плейлист: Из архива"]:enabled'))"#).await?;
+        until(&window, r#"one('.editor[open] h2')?.textContent==='Добавить в плейлист' && click(one('.editor [aria-label="Закрыть"]'))"#).await?;
+        until(
+            &window,
+            "!one('.editor[open]') && one('.homeLikes .liked') && window.transport===one('footer')",
+        )
+        .await?;
         if presence
             .borrow()
             .as_ref()
@@ -3342,7 +3736,11 @@ fn desktop_likes_import() {
             .map_err(|e| e.to_string())?;
         println!("Preview: {}", rx.recv().await.unwrap());
         until(&window,"(window.expected=one('.transfer .numbers strong').textContent.match(/\\d+/g).map(Number),click(one('.transfer .actions .solid')))").await?;
-        until(&window,"one('.transfer .queued') && !one('footer') && click(one('.transfer .actions .solid'))").await?;
+        until(
+            &window,
+            "one('.transfer .queued') && !one('footer') && click(one('.transfer .actions .solid'))",
+        )
+        .await?;
         assert!(crate::library::saved_tracks(app.clone()).await?.is_empty());
         let lists =
             serde_json::to_value(crate::library::playlists::saved_playlists(app).await?).unwrap();
@@ -3356,7 +3754,7 @@ fn desktop_likes_import() {
         );
         until(
             &window,
-            &format!("window.expected[0]==={} && +one('.personal h2 .count')?.textContent===window.expected[0] && !one('footer')", rows.len()),
+            &format!("window.expected[0]==={} && +one('.personal .listStats')?.dataset.count===window.expected[0] && !one('footer')", rows.len()),
         )
         .await?;
         assert!(rows.len() > 20, "Only the first page of likes was loaded");
@@ -3395,7 +3793,11 @@ fn desktop_spotify_export_import() {
         window.eval(upload).map_err(|e| e.to_string())?;
         until(&window, "window.resumeImport && one('.transfer .checking') && one('header .transferTab') && click(one('nav button:first-child'))").await?;
         until(&window, "one('.hero') && !one('.transfer') && one('header .transferTab') && (window.resumeImport(),true)").await?;
-        until(&window, "one('.hero') && one('header .transferTab strong')?.textContent==='10000'").await?;
+        until(
+            &window,
+            "one('.hero') && one('header .transferTab strong')?.textContent==='10000'",
+        )
+        .await?;
         window
             .set_size(tauri::LogicalSize::new(700, 540))
             .map_err(|e| e.to_string())?;
@@ -3409,7 +3811,11 @@ fn desktop_spotify_export_import() {
                 .is_empty()
         );
         until(&window, "click(one('.transfer .actions .solid'))").await?;
-        until(&window, "one('.transfer .queued') && !one('header .transferTab') && !one('footer')").await?;
+        until(
+            &window,
+            "one('.transfer .queued') && !one('header .transferTab') && !one('footer')",
+        )
+        .await?;
         check_empty_collections(&window).await?;
         assert!(crate::library::saved_tracks(app.clone()).await?.is_empty());
         let lists =
@@ -3433,7 +3839,10 @@ fn desktop_spotify_export_import() {
             "parseInt(one('#library-favorites small')?.textContent)===0 && click(one('.personal .list'))",
         )
         .await?;
-        until(&window, r#"+one('.personal h2 .count')?.textContent===10000 && click(one('.playlistActions [aria-label="Обновить лайки"]'))"#).await?;
+        until(&window, "+one('.personal .listStats')?.dataset.count===10000 && !one('.headActions,#library-import') && one('.playlistSearch .quickFilter input')").await?;
+        window.eval("{const search=document.querySelector('.playlistSearch .quickFilter input'); search.value='Song 9999'; search.dispatchEvent(new Event('input',{bubbles:true}));}").map_err(|e|e.to_string())?;
+        until(&window, "one('.playlistSearch small')?.textContent==='1 из 10000' && one('.personal .trackName')?.title==='Song 9999' && click(one('.playlistSearch .quickFilter button'))").await?;
+        until(&window, r#"one('.personal .trackName')?.title==='Song 0' && click(one('.playlistActions [aria-label="Обновить лайки"]'))"#).await?;
         until(
             &window,
             "one('.transfer input[type=file]') && one('.transfer form .solid:enabled')",
@@ -3527,7 +3936,7 @@ fn check_playlist_import(source: &str) {
             }
             println!("Verified all {n} original SoundCloud IDs in order");
         }
-        until(&window, &format!("window.expected[0]==={n} && window.expected[1]>={n} && one('.personal .track') && +one('.personal .count').textContent==={n} && !one('footer')")).await?;
+        until(&window, &format!("window.expected[0]==={n} && window.expected[1]>={n} && one('.personal .track') && +one('.personal .listStats')?.dataset.count==={n} && !one('footer')")).await?;
         check_empty_collections(&window).await?;
         println!(
             "{source}: {n} tracks in the preview and on disk. Cancel, confirmation, unchanged queue and likes OK."
@@ -3537,14 +3946,14 @@ fn check_playlist_import(source: &str) {
 }
 
 #[test]
-#[ignore = "library tabs with real playback; isolated profile, muted audio and captured Discord"]
-fn desktop_library_tabs() {
+#[ignore = "library cards with real playback; isolated profile, muted audio and captured Discord"]
+fn desktop_library_cards() {
     run_desktop(|window, _, mut presence| async move {
         until(&window, "click(one('nav button:nth-child(2)'))").await?;
-        until(&window,"one('#library-queue').ariaSelected==='true' && document.querySelectorAll('.libraryTabs [role=tab]').length===2 && one('.playingCard') && !one('footer') && click(one('#library-playlists'))").await?;
-        until(&window,"one('#library-playlists').ariaSelected==='true' && click(one('#library-favorites'))").await?;
-        until(&window,"one('.collectionHeading h2')?.textContent.includes('Любимые') && one('#library-content .empty') && click(one('#library-queue'))").await?;
-        until(&window,"one('#library-queue').ariaSelected==='true' && one('#library-content .empty') && !one('footer') && click(one('header .search'))").await?;
+        until(&window,"document.querySelectorAll('.fixedPair .open').length===3 && !one('.libraryTabs,.library h1,footer') && click(one('#library-favorites'))").await?;
+        until(&window,"one('.collectionHeading h2')?.textContent.includes('Любимые') && one('#library-content .empty') && click(one('.libraryBar .back'))").await?;
+        until(&window, "click(one('#library-queue-card'))").await?;
+        until(&window,"one('.playingCard') && one('#library-content .empty') && !one('footer') && click(one('header .search'))").await?;
         window
             .eval("window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyM'}))")
             .map_err(|e| e.to_string())?;
@@ -3552,7 +3961,7 @@ fn desktop_library_tabs() {
         until(&window, "play('cryn innis coupe')").await?;
         until(&window,"one('footer .song').title==='cryn innis coupe' && one('.volume').value==='0' && Number(clock.value)>250 && click(one('footer .songInfo .icon'))").await?;
         until(&window,"one('footer .songInfo .icon').ariaPressed==='true' && (window.clockAt=Number(clock.value),window.bar=one('footer'),click(one('footer .queueLink')))").await?;
-        until(&window,"one('#library-queue').ariaSelected==='true' && one('.library .track.current .trackName').title==='cryn innis coupe' && one('.queueState') && one('.library .track:not(.current)') && click(one('#library-playlists'))").await?;
+        until(&window,"one('.playingCard') && one('.library .track.current .trackName').title==='cryn innis coupe' && one('.queueState') && one('.library .track:not(.current)') && click(one('#library-playlists'))").await?;
         until(&window, "click(one('#library-favorites'))").await?;
         until(&window,"one('.collectionHeading h2')?.textContent.includes('Любимые') && one('.library .trackName')?.title==='cryn innis coupe' && click(one('#library-playlists'))").await?;
         until(
@@ -3569,7 +3978,7 @@ fn desktop_library_tabs() {
         until(&window,"innerWidth<=701 && one('.queueLink').getBoundingClientRect().width>0 && click(one('.queueLink'))").await?;
         until(&window,"one('.queueState')?.innerText==='На паузе' && one('.libraryBar').scrollWidth<=one('.libraryBar').clientWidth && one('footer').scrollWidth<=innerWidth && window.bar===one('footer') && document.querySelectorAll('footer').length===1").await?;
         println!(
-            "Library: 2 tabs, favorites, queue, single advancing transport, pause and 700x540 OK"
+            "Library: three cards, favorites, queue, single advancing transport, pause and 700x540 OK"
         );
         Ok(())
     });
@@ -3578,10 +3987,14 @@ fn desktop_library_tabs() {
 #[test]
 #[ignore = "live public SoundCloud track page in isolated WebView2"]
 fn desktop_track_details() {
-    run_desktop(|window, _, _| async move {
+    run_with_profile(false, seed_online_playlist, |window, _, _| async move {
         until(&window, "click(one('nav button:nth-child(2)'))").await?;
-        open_builtins(&window).await?;
-        until(&window, "click(one('[data-group=builtin] .playlistCard:nth-child(2) .list'))").await?;
+        open_playlists(&window).await?;
+        until(
+            &window,
+            "click(one('[data-group=mine] .playlistCard .list'))",
+        )
+        .await?;
         until(&window, "click(row('йогуртт'))").await?;
         until(&window, "one('main .trackPage h1')?.textContent==='йогуртт' && one('.trackPage article bdi') && one('.trackPage article p')?.textContent.length>0 && !one('dialog[open],footer')").await?;
         until(&window, "click(one('.trackPage .goBack'))").await?;
@@ -3592,38 +4005,29 @@ fn desktop_track_details() {
 
 #[test]
 #[ignore = "live SoundCloud recommendations in WebView2; output muted"]
-fn desktop_mix_recommendations() {
-    run_desktop(|window, _, _| async move {
-        let initial = 14;
+fn desktop_playlist_recommendations() {
+    run_with_profile(false, seed_online_playlist, |window, _, _| async move {
         until(&window, "click(one('nav button:nth-child(2)'))").await?;
-        open_builtins(&window).await?;
-        until(&window, "click(one('[data-group=builtin] .playlistCard:nth-child(5) .list'))").await?;
+        open_playlists(&window).await?;
+        until(
+            &window,
+            "click(one('[data-group=mine] .playlistCard .list'))",
+        )
+        .await?;
         window
             .eval("window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyM'}))")
             .map_err(|e| e.to_string())?;
         until(
             &window,
-            &format!("one('.mixHero') && document.querySelectorAll('.hit').length==={initial}"),
+            "one('.personal .hit') && click(one('.discovery .more button'))",
         )
         .await?;
-        for page in 0..2 {
-            window
-                .eval("document.querySelector('main').scrollTop=document.querySelector('main').scrollHeight")
-                .map_err(|e| e.to_string())?;
-            until(
-                &window,
-                &format!(
-                    "document.querySelectorAll('.hit').length > {} && !one('.mixMore .spin')",
-                    initial + 8 * page
-                ),
-            )
-            .await?;
-        }
+        until(&window, "one('.pick .listen') && !one('.discovery .spin')").await?;
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         window
             .eval_with_callback(
                 r#"(() => {
-                    const rows = [...document.querySelectorAll('.hit .whyPanel')];
+                    const rows = [...document.querySelectorAll('.pick .whyPanel')];
                     const count = s => rows.filter(r=>r.textContent.includes(s)).length;
                     return {total:rows.length,waves:count('Сравнили форму волны'),
                         genre:count('жанр:'),bpm:count('BPM'),guest:count('общий участник:'),
@@ -3635,12 +4039,10 @@ fn desktop_mix_recommendations() {
                 },
             )
             .map_err(|e| e.to_string())?;
-        println!("Mix matches: {}", rx.recv().await.unwrap());
+        println!("Playlist matches: {}", rx.recv().await.unwrap());
         until(
             &window,
-            &format!(
-                "!one('footer') && document.querySelectorAll('.hit .whyPanel').length===document.querySelectorAll('.hit').length-{initial} && click(document.querySelectorAll('.hit .trackPlay')[{initial}])"
-            ),
+            "!one('footer') && document.querySelectorAll('.pick .whyPanel').length===document.querySelectorAll('.pick').length && click(one('.pick .listen'))",
         )
         .await?;
         until(
@@ -3650,16 +4052,17 @@ fn desktop_mix_recommendations() {
         .await?;
         until(&window, "click(one('.toggle'))").await?;
         until(&window, "click(one('nav button:nth-child(2)'))").await?;
-        open_builtins(&window).await?;
-        until(&window, "click(one('[data-group=builtin] .playlistCard:nth-child(5) .list'))").await?;
+        open_playlists(&window).await?;
         until(
             &window,
-            &format!("document.querySelectorAll('.hit').length > {}", initial + 8),
+            "click(one('[data-group=mine] .playlistCard .list'))",
         )
         .await?;
-        println!(
-            "Loaded two recommendation pages, started a track and restored the list from Library"
-        );
+        until(
+            &window,
+            "document.querySelectorAll('.personal .hit').length===1",
+        )
+        .await?;
         Ok(())
     });
 }
@@ -3688,8 +4091,12 @@ where
     run_profile(pixel_test, prepare, None, test)
 }
 
-fn run_profile<F, Fut>(pixel_test: bool, prepare: fn(&std::path::Path), shared: Option<u64>, test: F)
-where
+fn run_profile<F, Fut>(
+    pixel_test: bool,
+    prepare: fn(&std::path::Path),
+    shared: Option<u64>,
+    test: F,
+) where
     F: FnOnce(WebviewWindow, String, Presence) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = Result<(), String>> + Send + 'static,
 {

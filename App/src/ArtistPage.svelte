@@ -1,12 +1,14 @@
 <script lang="ts">
-  import { tick, type Snippet } from 'svelte';
+  import { tick, setContext, type Snippet } from 'svelte';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
   import AudioLines from '@lucide/svelte/icons/audio-lines';
   import Disc from '@lucide/svelte/icons/disc-3';
   import Download from '@lucide/svelte/icons/download';
-  import { services } from './Catalog';
+  import { services,uniqueTracks } from './Catalog';
   import AlbumFinder from './AlbumFinder.svelte';
+  import AlbumPlaylistButton from './AlbumPlaylistButton.svelte';
+  import { releaseAlbum } from './AlbumRef';
   import { discSources, releaseSources, type AlbumCard, type DiscSource } from './AlbumSearch';
   import PlatformLogo from './PlatformLogo.svelte';
   import type { AlbumTab } from './Editions';
@@ -17,13 +19,15 @@
   import { servicePlayer } from './ServicePlayers';
   import Shuffle from '@lucide/svelte/icons/shuffle';
   import TrackFilters from './TrackFilters.svelte';
-  import { listingTrack,projectTracks,trackMatcher } from './TrackFilters';
+  import { listingTrack,trackView } from './TrackFilters';
+  import { chartMetrics,popularityContext,type PopularityContext } from './Popularity';
+  import PopularityBadge from './PopularityBadge.svelte';
   import { artistKey, releaseCount, releaseName, releaseType, trackCount, type Release, type Credit, type Listing } from './Artists';
   import type { TrackInfo } from './TrackInfo';
   import { initialColors, paintPortrait } from './ArtistColors';
   import type { ArtistProfile } from './ArtistProfile.svelte';
   import type { CloudTrack } from './SoundCloud';
-  import { art, type Session, type Song } from './Session.svelte';
+  import { art, type PlaybackList, type Session, type Song } from './Session.svelte';
   import { formatTime } from './Player';
   import { coverImage, trackImage } from './Artwork';
   import TrackWindow from './TrackWindow.svelte';
@@ -34,13 +38,15 @@
     artistFiles:Song[];rows:Snippet<[Song[]]>;
     openAlbum:(card:AlbumCard)=>void;
     profile:ArtistProfile; player:Session; main:HTMLElement; back:()=>void; from:string;
-    musicRow:Snippet<[CloudTrack,number,Credit?,Listing?]>; inspect:(track:TrackInfo)=>void;
+    musicRow:Snippet<[CloudTrack,number,PlaybackList?,Credit?,Listing?]>; inspect:(track:TrackInfo)=>void;
     prioritize:(track?:CloudTrack)=>void; leaveRow:()=>void; clear:()=>void;
   } = $props();
   const groups = ['Альбомы и EP','Синглы','Участие'] as const;
   const labels={...services,search:'Поиск альбомов'};
   const album = $derived(profile.album);
   const portrait = $derived(album ? profile.editionArt || album.artwork : profile.avatar || profile.artist.image || profile.own[0]?.artwork);
+  const performer=$derived({...profile.artist,name:profile.name});
+  const playlistAlbum=$derived(album && releaseAlbum(album,performer,profile.showingSet?'soundcloud':profile.source,profile.selectedEdition));
   const base = $derived(initialColors(artistKey(profile.artist)));
   let backdrop = $state<HTMLCanvasElement>();
   let photo = $state<{canvas:HTMLCanvasElement; colors:typeof base}>();
@@ -66,19 +72,28 @@
   const overview = $derived(!album && profile.tab==='Обзор');
   const entries = $derived(overview ? profile.entries.slice(0,5) : profile.entries);
   const filtered = $derived(!album && profile.tab==='Треки');
-  const match=$derived(!overview && (album || filtered) ? trackMatcher(album ? profile.albumFilters : profile.trackFilters,player) : undefined);
-  const view=$derived(projectTracks(entries,match ? row=>match(listingTrack(row,set?'soundcloud':profile.selectedEdition?.provider ?? 'apple')) : undefined));
+  const filters=$derived(album ? profile.albumFilters : filtered ? profile.trackFilters : undefined);
+  const popular=$derived(filters?.order?.field==='popularity');
+  $effect(()=>{if(popular)profile.loadPopularity();});
+  const charts=$derived(popular ? chartMetrics(entries,profile.popular.rows) : undefined);
+  const view=$derived(trackView(entries,filters,player,row=>listingTrack(row,set?'soundcloud':profile.selectedEdition?.provider ?? 'apple',charts?.get(row))));
+  setContext<PopularityContext>(popularityContext,{get view(){return view.popularity;}});
+  const playback=$derived(filters?.order && {
+    tracks:uniqueTracks(view.items.flatMap(row=>row.track ?? [])),source:{...profile.queueSource,sorted:true}
+  });
   $effect(()=>{
     if (filtered && !profile.loadingDisc && !profile.matching) void profile.loadOtherTracks();
   });
   const otherGroups=$derived.by(()=>profile.otherTracks.flatMap(group=>{
-    const {items:rows,indices}=projectTracks(group.rows,match ? row=>match(listingTrack(row,group.source)) : undefined);
-    return rows.length ? [{...group,rows,indices}] : [];
+    const {items:rows,indices}=trackView(group.rows,filters,player,row=>listingTrack(row,group.source));
+    const playback=filters?.order && {tracks:rows.flatMap(row=>row.track ?? []),
+      source:{kind:'artist' as const,key:group.key,title:`${group.name} · ${services[group.source]}`,sorted:true}};
+    return rows.length ? [{...group,rows,indices,playback}] : [];
   }));
   const otherCount=$derived(otherGroups.reduce((count,group)=>count+group.rows.length,0));
   const allCount=$derived(entries.length+profile.otherTracks.reduce((count,group)=>count+group.rows.length,0));
   const sectionTitle = $derived(album ? (profile.source==='all' ? 'Треклист' : labels[profile.source]) : filtered ? 'Все треки' : 'Слушать сейчас');
-  const multiDisc = $derived(!!album && entries.some(row=>(row.display ?? row.credit).disc>1));
+  const multiDisc = $derived(!!album && !filters?.order && entries.some(row=>(row.display ?? row.credit).disc>1));
   const total=$derived(entries.reduce((sum,row)=>sum+(row.display?.durationMs ?? row.track?.durationMs ?? row.credit.durationMs ?? 0),0));
 
   function chooseEdition(source:AlbumTab,refresh=false) {
@@ -165,17 +180,21 @@
         {const selected=$derived(sources.find(s=>s===profile.discSource) ?? sources[0])}
         {const version=$derived(profile.discSource==='all' || profile.discSource==='apple' ? undefined : item[profile.discSource] ?? item.card)}
         {const size=$derived(version && 'total' in version ? version.total : version?.count ?? item.count)}
-        <button class="album release" data-release={item.id} title={releaseName(item)}
-          aria-label="Открыть релиз: {releaseName(item)}" onclick={()=>open(item)}
-          onpointerenter={()=>prioritize(first)} onpointerleave={leaveRow} onfocus={()=>prioritize(first)} onblur={leaveRow}>
-          <span class="artBox">
-            <img alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" {...coverImage(version?.artwork || item.artwork || art('Solstice'),'card',item.artwork,art('Solstice'))} />
-            <span><ArrowRight /></span>
-          </span>
-          <strong>{releaseName(item)}</strong>
-          <small>{[(version?.date || item.date).slice(0,4),releaseType(item),size ? trackCount(size) : ''].filter(Boolean).join(' · ')}</small>
-          {#if selected}{@render platform(selected,names)}{/if}
-        </button>
+        {const saved=$derived(releaseAlbum(item,performer,profile.discSource))}
+        <div class="releaseCard">
+          <button class="album release" data-release={item.id} title={releaseName(item)}
+            aria-label="Открыть релиз: {releaseName(item)}" onclick={()=>open(item)}
+            onpointerenter={()=>prioritize(first)} onpointerleave={leaveRow} onfocus={()=>prioritize(first)} onblur={leaveRow}>
+            <span class="artBox">
+              <img alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" {...coverImage(version?.artwork || item.artwork || art('Solstice'),'card',item.artwork,art('Solstice'))} />
+              <span><ArrowRight /></span>
+            </span>
+            <strong>{releaseName(item)}</strong>
+            <small>{[(version?.date || item.date).slice(0,4),releaseType(item),size ? trackCount(size) : ''].filter(Boolean).join(' · ')}</small>
+            {#if selected}{@render platform(selected,names)}{/if}
+          </button>
+          {#if saved}<AlbumPlaylistButton {player} item={saved} set={item.soundcloud} rows={profile.library.byRelease.get(item.id)} />{/if}
+        </div>
       {/each}
     </div>
   {/if}
@@ -204,9 +223,14 @@
     </p>
   {/if}
   {#if filtered}
-    <TrackFilters bind:filters={profile.trackFilters} total={allCount} found={view.items.length+otherCount} ready={player.counts.ready} />
+    <TrackFilters bind:filters={profile.trackFilters} total={allCount} found={view.items.length+otherCount} ready={player.counts.ready} popularity={view.popularity} loading={popular && profile.popular.loading} />
   {:else if album && entries.length}
-    <TrackFilters bind:filters={profile.albumFilters} total={entries.length} found={view.items.length} ready={player.counts.ready} />
+    <TrackFilters bind:filters={profile.albumFilters} total={entries.length} found={view.items.length} ready={player.counts.ready} popularity={view.popularity} loading={popular && profile.popular.loading} />
+  {/if}
+  {#if popular && profile.popular.failed.length}
+    <p class="hint" role="status">Не удалось загрузить топ: {profile.popular.failed.map(key=>services[key]).join(', ')}.
+      <button class="minor" onclick={()=>profile.loadPopularity(true)}>Повторить</button>
+    </p>
   {/if}
   {#if entries.length}
     <TrackWindow items={view.items} disabled={multiDisc} keyOf={row=>album ? row.credit.id : row.track?.url ?? `credit:${row.credit.id}`}>
@@ -215,7 +239,7 @@
     {const number=$derived(album && label.number || (view.indices?.[i] ?? i)+1)}
     {#if multiDisc && label.disc!==(view.items[i-1]?.display ?? view.items[i-1]?.credit)?.disc}<p class="hint">Диск {label.disc}</p>{/if}
     {#if row.track}
-      {@render musicRow(row.track, number-1, row.display, row)}
+      {@render musicRow(row.track, number-1, playback, row.display, row)}
     {:else}
       {const backup=$derived(album && profile.backup(row.credit))}
       {const artwork=$derived(profile.editionArt || row.release?.artwork || album?.artwork)}
@@ -227,6 +251,7 @@
             artwork,source:set ? 'SoundCloud' : profile.source==='all' ? services[profile.selectedEdition?.provider ?? 'apple'] : labels[profile.source]})}>
           {#if set && profile.loadingSet}<strong>Загружаем трек…</strong>{:else}<TrackTitle item={label} />{/if}<small>{artistLabel(label.artist)}</small>
         </button>
+        {#if popular}<PopularityBadge row={view.popularity?.byId.get(label.page ?? label.id)} selected={filters?.order?.source} />{/if}
         {#if !album && row.release}
           <button class="minor recordLink" onclick={()=>row.release && open(row.release)}>{releaseName(row.release)}</button>
         {:else if backup}
@@ -244,14 +269,14 @@
     {/if}
     {/snippet}
     </TrackWindow>
-  {:else if !filtered || (!match && !otherCount && !profile.loadingOthers)}
+  {:else if !filtered || (!view.filtered && !otherCount && !profile.loadingOthers)}
     {#if album && (profile.source!=='all' || !profile.busy) && !profile.loadingAlbum}
       {#if profile.tabLoading}
         <p class="loading" role="status"><LoaderCircle class="spin" /> Загружаем треклист…</p>
       {:else}
         <p class="hint" role="status">{profile.tabError ? 'Не удалось загрузить издание.' : 'Не удалось однозначно определить издание.'}
           <button class="minor" onclick={()=>chooseEdition('search')}><Search />Найти альбом</button>
-          <button class="minor" onclick={()=>chooseEdition(profile.source,true)}>Повторить</button>
+          <button class="minor" onclick={()=>profile.source==='all' && album ? profile.openRelease(album) : chooseEdition(profile.source,true)}>Повторить</button>
         </p>
       {/if}
     {:else if profile.busy}<p class="hint" role="status">Загружаем треки…</p>
@@ -294,8 +319,8 @@
         <p title={metadata.filter(Boolean).join(' · ')}>{metadata.filter(Boolean).join(' · ')}</p>
         <div class="heroButtons">
           {#if tracks.length}
-            <button class="solid listenAll" onclick={()=>player.startCollection(tracks,profile.queueSource)} onpointerenter={()=>prioritize(tracks[0])} onpointerleave={leaveRow}>
-              <Play />{album ? 'Слушать релиз' : 'Слушать всё'}
+            <button class="solid listenAll" disabled={playback?.tracks.length===0} onclick={()=>player.startCollection(playback?.tracks ?? tracks,playback?.source ?? profile.queueSource)} onpointerenter={()=>prioritize((playback?.tracks ?? tracks)[0])} onpointerleave={leaveRow}>
+              <Play />{playback ? view.filtered ? 'Слушать найденные' : 'Слушать по порядку' : album ? 'Слушать релиз' : 'Слушать всё'}
             </button>
             {#if tracks.length>1}<button class="icon" aria-label="Включить вперемешку" title="Включить вперемешку" onclick={()=>player.startCollection(tracks,profile.queueSource,true)}><Shuffle /></button>{/if}
           {:else if overview && artistFiles.length}
@@ -311,6 +336,10 @@
           {:else if !album && !filtered && profile.own.length}
             <button class="solid" onclick={()=>select('Треки')}><Disc /> Все треки</button>
           {:else}<span class="preparing">Нет доступных записей</span>{/if}
+          {#if playlistAlbum}
+            <AlbumPlaylistButton {player} item={playlistAlbum} set={album?.soundcloud} rows={profile.entries}
+              tracks={profile.selectedEdition?.page===playlistAlbum.page?profile.selectedEdition.tracks:undefined} />
+          {/if}
         </div>
       </div>
     </div>
@@ -376,7 +405,7 @@
     {@render covers('Участие')}
   {:else if album}
     <div role="tabpanel" id="edition-tracks" tabindex="0" aria-labelledby="edition-{profile.source}" aria-busy={profile.tabLoading}>
-      {#if profile.source==='search'}<AlbumFinder {profile} {openAlbum} />{:else}{@render tracklist()}{/if}
+      {#if profile.source==='search'}<AlbumFinder {profile} {openAlbum} {player} />{:else}{@render tracklist()}{/if}
     </div>
   {:else if filtered}
     {@render tracklist()}
@@ -395,7 +424,7 @@
               {#snippet children(row,i)}
                 {const index=$derived(group.indices?.[i] ?? i)}
                 {#if row.track}
-                  {@render musicRow(row.track,index)}
+                  {@render musicRow(row.track,index,group.playback)}
                 {:else}
                   <div class="track creditRow" title="У площадки нет ссылки на запись">
                     <span class="num">{String(index+1).padStart(2,'0')}</span>
@@ -427,7 +456,7 @@
         <p class="loading" role="status"><LoaderCircle class="spin" /> Ищем альбомы…</p>
       {:else}
         <p class="hint">Пока нет подтверждённых альбомов. Можно выбрать релиз из поиска.</p>
-        <AlbumFinder {profile} {openAlbum} />
+        <AlbumFinder {profile} {openAlbum} {player} />
       {/if}
     {/if}
   {/if}
@@ -491,6 +520,7 @@
   .artistBanner .icon{color:var(--ink);background:#ffffff35;border-color:#fff8}
   .artistBanner.night .icon,:global(:root[data-tone=dark]) .artistBanner .icon{background:#ffffff1c;border-color:#ffffff50}
   .artistBanner .icon:hover{background:#ffffff4d;color:var(--ink)}
+  @media(max-width:830px){.heroButtons{gap:.44rem}.heroButtons .solid{padding-inline:1rem;font-size:.89rem}}
   .grooves{position:absolute;inset:0;z-index:-1;background:repeating-radial-gradient(circle at 78% 50%,transparent 0,transparent 15px,#fffcdf52 16px,transparent 17px);mask-image:linear-gradient(90deg,transparent 31%,black 86%)}
   .heroCopy{padding-left:clamp(25px,3.5vw,66px);width:61%;color:#33221c;z-index:1}
   .eyebrow{font-size:.74rem;letter-spacing:.15em;gap:8px;color:#924527}
@@ -540,6 +570,6 @@
   .otherHeading .platform{margin:0;font-size:inherit;flex:none}
   .otherHeading small{margin-left:auto;font-size:inherit;white-space:nowrap}
   .muted{color:var(--muted)}
-  @media(max-width:960px){.releases{grid-template-columns:repeat(4,minmax(0,1fr))}.preview .release:nth-child(n+5){display:none}.heroCopy{width:58%}.artistHero{--size:190px}.avatar{left:81%}.heroButtons{margin-top:10px}}
+  @media(max-width:960px){.releases{grid-template-columns:repeat(4,minmax(0,1fr))}.preview .releaseCard:nth-child(n+5){display:none}.heroCopy{width:58%}.artistHero{--size:190px}.avatar{left:81%}.heroButtons{margin-top:10px}}
   @media(max-height:650px){.artistHero{--size:170px}.profileTabs{margin-top:.25rem}.profileTabs button{padding:.88rem 0}.eyebrow{font-size:.68rem}h1{font-size:2.75rem}.heroButtons{margin-top:.55rem}.crumbs{height:2.1rem}}
 </style>

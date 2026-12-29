@@ -157,7 +157,7 @@
 
 <section class="trackPage" aria-label="Страница трека">
   <button class="minor goBack" onclick={back} aria-label="Назад" title="Назад · Esc"><ArrowLeft /><span>{from}</span></button>
-  <div class={['recording',{video:local && !item.fileMatch?.cover && (file?.origin?.provider==='youtube' || file?.origin?.provider==='ytmusic') && file.hasCover}]}>
+  <div class={['recording',{video:local && !item.fileMatch?.cover && !file?.edits?.cover && (file?.origin?.provider==='youtube' || file?.origin?.provider==='ytmusic') && file.hasCover}]}>
       {#if current}
         <button class="cover" title="Показать текст песни · Ctrl+L" aria-label="Показать текст песни" onclick={showLyrics}>{@render sleeve()}</button>
       {:else}

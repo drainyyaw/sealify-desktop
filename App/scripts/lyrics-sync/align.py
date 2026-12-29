@@ -1,3 +1,4 @@
+"""Offline Russian line alignment. Input is one JSON line followed by mono f32le."""
 import hashlib
 import json
 import os
@@ -107,6 +108,11 @@ def symbols(text):
 
 
 def occurrences(transcript, target, tolerance=.20):
+    """Approximate substring matches with free start, returning letter offsets.
+
+    Pack (edit distance, start) so ties keep the earliest start. A prefix
+    minimum handles insertions without allocating a rows × frames matrix.
+    """
     stride = 16384
     positions = np.arange(len(transcript)+1, dtype=np.int64)
     columns = positions*stride
@@ -130,6 +136,11 @@ def letters(logp):
 
 
 def performance(logp, parts):
+    """Find repeated lines independently of the forced path, including its free ends.
+
+    None means insufficient evidence to change the ordinary alignment. An
+    empty list means a *conflict*: don't stretch unrelated or missing words.
+    """
     frames, transcript = letters(logp)
     keys = [tuple(p) for p in parts]
     candidates = []
@@ -174,6 +185,12 @@ def performance(logp, parts):
 
 
 def repeated_passage(logp, first, last, a, b, limit):
+    """Look for a stable time offset supported by multiple distinct vocal lines.
+
+    A reproduced vocal can be heard over a different mix. Compare distributions
+    over the 32 letters at the original vocal peaks, allowing 80 ms of jitter.
+    Silence, word separators and waveform amplitude never count as evidence.
+    """
     probs = np.exp(logp[:, 1:BLANK])
     peaks = probs.max(axis=1) > .45
     padded = np.pad(probs[a:b], ((2, 2), (0, 0)))
@@ -213,6 +230,12 @@ def repeated_passage(logp, first, last, a, b, limit):
 
 
 def chorus_in_gap(logp, starts, ends, boundaries):
+    """Match the recorded pronunciation when a loud backing obscures the words.
+
+    Compare the actual letter sequences from two passages, not their beats.
+    Only expand runs of consecutive rows in a long gap. The expanded path is
+    independently checked against the written lyrics before it can be shown.
+    """
     frames, transcript = letters(logp)
     first = starts[boundaries[:-1]]
     last = ends[boundaries[1:]-1]+1
@@ -262,6 +285,12 @@ def chorus_in_gap(logp, starts, ends, boundaries):
 
 
 def unperformed(logp, lines):
+    """Find an extra written passage between independently recognized lyrics.
+
+    Require strong anchors and almost no unaccounted vocal letters in the
+    corresponding interval. Never remove a repeated phrase, a short ad-lib,
+    or a line that could be heard elsewhere in the full recording.
+    """
     if not 4 <= len(lines) <= 200:
         return []
     parts = [tuple(symbols(line)) for line in lines]
@@ -438,6 +467,12 @@ def align(logp, lines, restore=True, gap_plan=None, evidence=None, confirmed=Non
 
 
 def repeated_body(logp, lines, restore):
+    """Check a recording with two performances and a possible written preface.
+
+    Repetitions can make the best match for the opening line occur halfway
+    through the recording. Verify each passage against the whole body before
+    accepting either an omission or an extra performance.
+    """
     if not 4 <= len(lines) <= 101:
         return None
     frames, transcript = letters(logp)
@@ -523,6 +558,11 @@ def agreed_onsets(evidence, lines, restore, gaps):
 
 
 def partial_timeline(passes, lines, spans, duration):
+    """Recover independent phrase matches when one global path was rejected.
+
+    Only estimate missing starts inside detected vocal regions. Never infer
+    repetitions or omit source rows on a partial match.
+    """
     if len(lines) < 4 or not passes:
         return None
     parts = [tuple(symbols(line)) for line in lines]
@@ -820,6 +860,14 @@ def analyze(samples, lines, folder, restore, quick=False):
 
 def main():
     folder = Path(sys.executable if getattr(sys, 'frozen', False) else __file__).parent
+    if len(sys.argv) == 3 and sys.argv[1] == '--flow-mdx':
+        from contextlib import redirect_stdout
+        from mdx import flow_vocals
+        # ONNX Runtime may print driver diagnostics during provider fallback.
+        data = sys.stdout.buffer
+        with redirect_stdout(sys.stderr):
+            flow_vocals(sys.stdin.buffer, data, folder, int(sys.argv[2]))
+        return
     if sys.argv[1:] == ['--flow-stems']:
         from vocals import flow_vocals
         flow_vocals(sys.stdin.buffer, sys.stdout.buffer, folder)

@@ -6,6 +6,9 @@ import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { OnlineCache } from './Online.svelte';
 import { YandexAccount } from './YandexAccount.svelte';
 import { PlaylistStore } from './PlaylistStore.svelte';
+import { albumKey, type AlbumRef } from './AlbumRef';
+import { albumTracks, type AlbumSelection } from './AlbumPlaylist';
+import { playlistName } from './AutoPlaylist';
 import { PlaylistTransfer } from './PlaylistTransfer.svelte';
 import type { Preferences } from './Preferences.svelte';
 import { RecommendationStore } from './RecommendationStore.svelte';
@@ -49,6 +52,7 @@ export type Song = {
   fileInfo?:FileInfo;
   fileMatch?:FileMatch;
   embeddedArtwork?:string;
+  originalArtwork?:string;
   cloud?: CloudTrack;
   local?: number;
   addedMs?: number;
@@ -88,7 +92,7 @@ class LocalSong implements Song {
     this.id=id;
     this.local=file.index;
     this.files=files;
-    this.fileTitle=file.fileTitle;
+    this.fileTitle=file.fileTitle || file.title;
     this.initialTitle=file.title;
     let format=formatNames.get(file.format);
     if (!format) {
@@ -107,9 +111,13 @@ class LocalSong implements Song {
   get fileInfo(){return this.files.get(this.id);}
   get fileMatch(){return this.files.links.get(this.id);}
   get title(){return this.fileInfo?.title || this.initialTitle;}
-  get artist(){return this.fileMatch?.tracks[0]?.artist || (this.fileInfo?.channelOnly ? `Канал: ${this.fileInfo.channel}` : this.fileInfo?.artist || this.initialArtist || this.format);}
-  get album(){return this.fileMatch?.tracks[0]?.albumTitle || this.fileInfo?.album || this.initialAlbum;}
-  get embeddedArtwork(){return this.files.artwork(this.id) ?? this.cover;}
+  get artist(){
+    if(this.fileInfo?.edits)return this.fileInfo.artist || this.format;
+    return this.fileMatch?.tracks[0]?.artist || (this.fileInfo?.channelOnly ? `Канал: ${this.fileInfo.channel}` : this.fileInfo?.artist || this.initialArtist || this.format);
+  }
+  get album(){return this.fileInfo?.edits ? this.fileInfo.album : this.fileMatch?.tracks[0]?.albumTitle || this.fileInfo?.album || this.initialAlbum;}
+  get originalArtwork(){return this.files.artwork(this.id) ?? this.cover;}
+  get embeddedArtwork(){return (this.fileInfo?.edits?.cover ?? this.originalArtwork) || undefined;}
   get artwork(){return this.fileMatch?.cover || this.embeddedArtwork;}
   get durationMs() {
     return this.corrections.has(this.local) ? this.corrections.get(this.local) : this.initialDuration;
@@ -143,6 +151,25 @@ export class Session {
   readonly yandex = new YandexAccount();
   readonly playlists = new PlaylistStore();
   readonly playlistTransfer = new PlaylistTransfer(this);
+  savingAlbum=$state('');
+  albumSaved=$state.raw<{key:string;title:string;count:number;total:number}>();
+  async saveAlbum(item:AlbumRef,selection:AlbumSelection){
+    const shelves=this.playlists.shelves,id=albumKey(item.page);
+    if(this.savingAlbum||!shelves.ready||shelves.saving||shelves.albums.has(id))return;
+    this.savingAlbum=id;this.albumSaved=undefined;
+    try{
+      const {title:base,tracks,cover,total}=await albumTracks(item,selection);
+      if(shelves.saving)throw new Error('Идёт сохранение другого плейлиста. Попробуйте ещё раз.');
+      const {title}=playlistName(base,tracks.map(t=>t.url),shelves.data.personal);
+      const songs=tracks.map(track=>this.cloudSong(track));
+      const list=await shelves.save(title,songs,undefined,[],undefined,{albumPage:item.page,albumCover:cover});
+      if(!list)throw new Error(shelves.error||'Не удалось создать плейлист.');
+      for(const entry of list.tracks)if('track' in entry)this.restoreStream(entry.track,entry.rss,this.library);
+      shelves.scroll=0;
+      this.albumSaved={key:list.key,title:list.title,count:list.tracks.length,total};
+    }catch(error){this.error=error instanceof Error?error.message:String(error);}
+    finally{this.savingAlbum='';}
+  }
   personalSongs(list:Personal) {
     return list.tracks.flatMap(entry=>this.songById(entryId(entry))??[]);
   }
@@ -200,6 +227,12 @@ export class Session {
   readonly downloads = $derived(this.subset(this.offline));
   private readonly likedAt = new Map<string,number>();
   private readonly offlineAt = new Map<string,number>();
+  addedAt(id:string){
+    const saved=this.offline.has(id) && this.offlineAt.get(id);
+    const liked=this.liked.has(id) && this.likedAt.get(id);
+    const first=Math.min(saved||Infinity,liked||Infinity);
+    return Number.isFinite(first) ? first/1000 : undefined;
+  }
   readonly favoriteCovers = $derived(this.latestCovers(this.favorites,this.likedAt));
   readonly offlineCovers = $derived(this.latestCovers(this.downloads,this.offlineAt));
   private latestCovers(songs:Song[],dates:Map<string,number>){
@@ -511,8 +544,13 @@ export class Session {
     if (!this.current || (this.current.local ?? null) !== state.index) return;
     if (this.overlap) {
       if (!state.overlapMs) this.overlap=undefined;
-      else if (this.overlap.plan.durationMs!==state.overlapMs || state.fadeInMs!==undefined && state.fadeInMs!==this.overlap.plan.fadeInMs) {
-        this.overlap={...this.overlap,plan:{...this.overlap.plan,durationMs:state.overlapMs,fadeInMs:state.fadeInMs ?? this.overlap.plan.fadeInMs}};
+      else {
+        const plan=this.overlap.plan;
+        const fallback=plan.preservePitch && state.keylock===false;
+        if (fallback || plan.durationMs!==state.overlapMs || state.fadeInMs!==undefined && state.fadeInMs!==plan.fadeInMs) {
+          this.overlap={...this.overlap,plan:{...plan,durationMs:state.overlapMs,fadeInMs:state.fadeInMs ?? plan.fadeInMs,
+            ...(fallback && {effect:'crossfade' as const,rate:1,preservePitch:false})}};
+        }
       }
     }
     const advancing=this.playing&&!this.busy;
@@ -555,6 +593,12 @@ export class Session {
   private recordPlay(id: string,position=this.position) {
     if(this.lastPlayedSelection!==this.selection){
       this.lastPlayedSelection=this.selection;
+      const track=this.current?.cloud, source=this.queueSource;
+      // An edition can omit albumTitle. Only borrow it from an actual album entry, never a manual detour.
+      if(track && !track.albumTitle?.trim() && source && (source.kind==='album' ||
+        source.kind==='publication' && source.key?.includes('/album/')) && this.collection?.some(row=>row.url===id)){
+        track.albumTitle=source.title;
+      }
       this.meter=new PlayMeter(position);
       if(this.discoverySettings.learning && this.current && !this.current.cloud?.fromLikes){
         this.listening={song:this.current,epoch:this.discoverySettings.epoch,progress:new ListeningProgress(this.position)};
@@ -727,9 +771,13 @@ export class Session {
     const access=track.catalog ? undefined : rss ? 'rss' : track.widgetId ? 'widget' : undefined;
     const known=this.library.get(track.url);
     if (!known) target.set(track.url,this.cloudSong({...track,access}));
-    else if (known.cloud && !known.cloud.access && access) {
-      known.cloud.access=access;
-      known.cloud.widgetId=track.widgetId;
+    else if (known.cloud) {
+      if(!known.cloud.albumTitle && track.albumTitle)known.cloud.albumTitle=track.albumTitle;
+      if(!known.cloud.upc && track.upc)known.cloud.upc=track.upc;
+      if (!known.cloud.access && access) {
+        known.cloud.access=access;
+        known.cloud.widgetId=track.widgetId;
+      }
     }
   }
 
@@ -749,9 +797,7 @@ export class Session {
       return saved.recent;
     }).catch(e=>{this.recentError=String(e);});
     const archive=this.setArchiveDownloads();
-    const playlists=this.playlists.restore();
-    const mixes=this.playlists.loadMixes();
-    const shelves=this.shelfRestore=this.playlists.shelves.load();
+    const shelves=this.shelfRestore=this.playlists.shelves.load(this.playlists.restore());
     this.localRestore=importedTracks().then(files=>{this.registerLocal(files);}).catch(error=>{this.error=String(error);});
     try {
       const rows = await savedTracks();
@@ -773,7 +819,7 @@ export class Session {
       this.files.scan(offlineIds);
     } catch (error) { this.error = String(error); }
     finally { this.restoring = false; this.changed.clear(); }
-    const [history]=await Promise.all([listening,this.localRestore,archive,playlists,shelves,discovery,counts,mixes,this.restoreChoices]);
+    const [history]=await Promise.all([listening,this.localRestore,archive,shelves,discovery,counts,this.restoreChoices]);
     for(const list of this.playlists.shelves.data.personal)for(const entry of list.tracks){
       if('track' in entry)this.restoreStream(entry.track,entry.rss,this.library);
     }
@@ -1100,7 +1146,7 @@ export class Session {
     const id=(item:T)=>'id' in item?item.id:item.url;
     const order=linkedOrder(items,id,playlistSource(source)?this.flow.pairs:[]);
     const {enabled,randomStart}=this.preferences.shuffle;
-    if(!enabled||!randomStart||searchQueue(source))return order.items[0];
+    if(source.sorted||!enabled||!randomStart||searchQueue(source))return order.items[0];
     const heads=order.previous ? items.filter(t=>!order.previous!.has(id(t))) : items;
     const weight=this.weight();
     return heads[weight?weightedIndex(heads,id,weight):Math.floor(Math.random()*heads.length)];
@@ -1115,8 +1161,9 @@ export class Session {
     this.playResolved(this.remember(first),{tracks,source},first.url,true);
   }
 
-  startSongs(songs:Song[],source:QueueSource) {
+  startSongs(songs:Song[],source:QueueSource,shuffle=false) {
     const playable=songs.filter(t=>!t.cloud||this.canPlay(t.cloud));
+    if(shuffle&&playable.length&&!this.preferences.shuffle.enabled)this.preferences.setShuffle({enabled:true});
     const first=this.firstTrack(playable,source);
     if(!first){this.error='В этом списке нет доступных для воспроизведения треков.';return;}
     this.repeat=false;
@@ -1175,7 +1222,7 @@ export class Session {
     if (!restart && song.id===this.current?.id) {
       this.collection=collection;
       this.changeOrder(q=>{
-        q.shuffle=this.preferences.shuffle.enabled&&!searchQueue(source);
+        q.shuffle=!source.sorted&&this.preferences.shuffle.enabled&&!searchQueue(source);
         if(!q.shuffle)q.bag=[];
         selectTrack(q,song.id,song.id,kind,ids,source,this.weight());
         this.spaceShuffle(q,song.id);
@@ -1404,7 +1451,7 @@ export class Session {
     if (song.cloud && !this.library.has(song.id)) song = this.remember(song.cloud);
     this.changeOrder(q=>{
       if(start){
-        q.shuffle=this.preferences.shuffle.enabled&&!searchQueue(start.source);
+        q.shuffle=!start.source.sorted&&this.preferences.shuffle.enabled&&!searchQueue(start.source);
         if(!q.shuffle)q.bag=[];
       }
       selectTrack(q,previous?.id,song.id,kind,start?.ids,start?.source,this.weight());

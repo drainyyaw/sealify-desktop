@@ -1,3 +1,8 @@
+"""Export the first six YAMNet blocks, folding BatchNorm into each convolution.
+
+Source: https://storage.googleapis.com/audioset/yamnet.h5 (TensorFlow Authors,
+Apache-2.0). Offline build tool only. Requires numpy and h5py.
+"""
 import hashlib
 import sys
 from pathlib import Path

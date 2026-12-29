@@ -198,15 +198,15 @@ impl SoundCloud {
                     }
                 }
             }
-            if let Some(next_href) = json.get("next_href").and_then(|v| v.as_str()) {
-                if !next_href.is_empty() {
-                    let mut next = next_href.to_string();
-                    if !next.contains("client_id") {
-                        let sep = if next.contains('?') { '&' } else { '?' };
-                        next.push_str(&format!("{sep}client_id={}", self.client_id));
-                    }
-                    url = Some(next);
+            if let Some(next_href) = json.get("next_href").and_then(|v| v.as_str())
+                && !next_href.is_empty()
+            {
+                let mut next = next_href.to_string();
+                if !next.contains("client_id") {
+                    let sep = if next.contains('?') { '&' } else { '?' };
+                    next.push_str(&format!("{sep}client_id={}", self.client_id));
                 }
+                url = Some(next);
             }
         }
         Ok(out)
@@ -388,14 +388,13 @@ impl SoundCloud {
             if status == reqwest::StatusCode::UNAUTHORIZED
                 || status == reqwest::StatusCode::FORBIDDEN
             {
-                if attempt == 0 {
-                    if let Ok(fresh) = scrape_client_id(&self.http).await {
-                        if fresh != client_id {
-                            client_id = fresh;
-                            url = replace_client_id(&url, &client_id);
-                            continue;
-                        }
-                    }
+                if attempt == 0
+                    && let Ok(fresh) = scrape_client_id(&self.http).await
+                    && fresh != client_id
+                {
+                    client_id = fresh;
+                    url = replace_client_id(&url, &client_id);
+                    continue;
                 }
                 return Err(Error::ClientId);
             }

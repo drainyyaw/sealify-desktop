@@ -41,6 +41,8 @@ const leadIn=/^(?:почему|зачем|как|когда|что|вот|пом
 const timePrefix=/^(?:\s*[\[<]\d+:[\d.:]+[\]>])+/;
 const unbox=(s:string)=>s.replace(/^\[([^\]]+)\]$|^\(([^)]+)\)$/u,'$1$2').trim();
 
+// Classify the entire line. Never strip a prefix from a sung phrase such as
+// «Текст на стекле» or «слова: я здесь». Bare «слова» also occurs in verses.
 const title=/^(?:lyrics?|song lyrics|текст(?: (?:песни|трека))?|слова(?: песни)?|лирика|(?:tekst|text)(?: (?:pesni|treka|piosenki))?|slova(?: pesni)?|lirika)$/iu;
 const namedTitle=/^(?:текст (?:песни|трека)|слова песни|lyrics (?:for|of))\s+[«“"][^»”"]{1,160}[»”"]$/iu;
 export function lyricsHeading(raw:string,leading=true) {

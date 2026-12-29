@@ -4,6 +4,107 @@ use std::fs;
 use tauri::{DragDropEvent, Manager, PhysicalPosition, WindowEvent};
 
 #[test]
+#[ignore = "isolated WebView2: sort a local playlist and play muted WAVs"]
+fn desktop_track_sort() {
+    run_desktop(|window, id, _| async move {
+        let root = window
+            .path()
+            .app_local_data_dir()
+            .map_err(|e| e.to_string())?;
+        assert!(root.ends_with(&id) && id.starts_with("app.sealify.test-"));
+        let sample = imports::tests::samples();
+        let mut paths = Vec::new();
+        for (name, seconds) in [("Трек 10", 13), ("Трек 2", 15), ("Трек 1", 14)] {
+            let path = sample.0.join(format!("{name}.wav"));
+            fs::write(&path, imports::tests::silence(seconds)).unwrap();
+            paths.push(path);
+        }
+        *window.state::<Imports>().selection.lock().unwrap() = Some(paths);
+        until(&window, "click(one('nav button:nth-child(2)'))").await?;
+        until(&window, "click(one('#library-import'))").await?;
+        window.eval(r#"
+            window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyM'}));
+            window.titles=()=>Array.from(document.querySelectorAll('main .trackName'),e=>e.title).join('|');
+            window.sortBy=field=>{
+                const select=document.querySelector('.trackSort select');
+                select.value=field;
+                select.dispatchEvent(new Event('change',{bubbles:true}));
+                return true;
+            };
+        "#).map_err(|e| e.to_string())?;
+        until(&window, "click(one('[data-import=files]'))").await?;
+        until(&window, "click(one('.importList'))").await?;
+        until(
+            &window,
+            "one('.personal .trackSort') && titles()==='Трек 10|Трек 2|Трек 1' && sortBy('title')",
+        )
+        .await?;
+        let saved = fs::read(root.join("shelves.json")).unwrap();
+        until(
+            &window,
+            "titles()==='Трек 1|Трек 2|Трек 10' && sortBy('duration')",
+        )
+        .await?;
+        until(
+            &window,
+            "titles()==='Трек 10|Трек 1|Трек 2' && click(one('.trackSort button'))",
+        )
+        .await?;
+        until(
+            &window,
+            "titles()==='Трек 2|Трек 1|Трек 10' && click(one('.trackFilters .listen'))",
+        )
+        .await?;
+        until(&window, "one('footer .song')?.title==='Трек 2' && one('.volume').value==='0' && +clock.value>250 && sortBy('')").await?;
+        until(&window, "titles()==='Трек 10|Трек 2|Трек 1' && click(one('footer .skip[aria-label=\"Следующий трек\"]'))").await?;
+        until(&window, "one('footer .song').title==='Трек 1' && +clock.value>250 && click(one('footer .queueLink'))").await?;
+        until(
+            &window,
+            "titles()==='Трек 2|Трек 1|Трек 10' && click(one('footer .toggle'))",
+        )
+        .await?;
+        until(
+            &window,
+            "one('footer .toggle').title==='Воспроизвести' && click(one('#library-playlists'))",
+        )
+        .await?;
+        until(
+            &window,
+            r#"(() => {
+            const cover=one('[data-group=mine] .art');
+            if(!cover)return false;
+            const r=cover.getBoundingClientRect();
+            const target=document.elementFromPoint(r.right-18,r.top+20);
+            return target?.closest('button')===cover && click(target);
+        })()"#,
+        )
+        .await?;
+        until(&window, "one('footer .song').title==='Трек 10' && +clock.value>250 && click(one('[data-group=mine] .list'))").await?;
+        until(&window, "one('.personal .listInfo') && one('footer .toggle').title==='Пауза' && click(one('footer .toggle'))").await?;
+        until(
+            &window,
+            "one('footer .toggle').title==='Воспроизвести' && click(one('nav button:first-child'))",
+        )
+        .await?;
+        until(
+            &window,
+            r#"(() => {
+            const cover=one('.homeLists .playNow');
+            if(!cover)return false;
+            const r=cover.getBoundingClientRect();
+            const target=document.elementFromPoint(r.left+10,r.top+10);
+            return target?.closest('button')===cover && click(target);
+        })()"#,
+        )
+        .await?;
+        until(&window, "one('footer .song').title==='Трек 10' && one('footer .toggle').title==='Пауза' && +clock.value>250 && click(one('.homeLists .open'))").await?;
+        until(&window, "one('.personal .listInfo') && one('footer .toggle').title==='Пауза' && click(one('footer .toggle'))").await?;
+        assert_eq!(saved, fs::read(root.join("shelves.json")).unwrap());
+        Ok(())
+    });
+}
+
+#[test]
 #[ignore = "isolated WebView2, synthetic native drop and picker, local WAV and ZIP"]
 fn desktop_import_playlists() {
     run_desktop(|window, id, _| async move {
@@ -77,7 +178,8 @@ fn desktop_import_playlists() {
         select(paths[3..].to_vec());
         until(&window, "click(one('[data-import=files]:enabled'))").await?;
         until(&window,"document.querySelectorAll('.importList').length===1 && one('.importList strong').textContent==='Файл · Река' && click(one('.importList'))").await?;
-        until(&window,"document.querySelectorAll('.personal .track').length===2 && one('.customCover')?.naturalWidth===512 && click(one('#library-import'))").await?;
+        until(&window,"document.querySelectorAll('.personal .track').length===2 && one('.customCover')?.naturalWidth===512 && click(one('.returnLists'))").await?;
+        until(&window, "click(one('#library-import'))").await?;
         select(vec![paths[3].clone()]);
         until(&window, "click(one('.autoLists[aria-checked=true]'))").await?;
         until(&window, "click(one('[data-import=files]:enabled'))").await?;

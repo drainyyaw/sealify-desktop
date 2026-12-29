@@ -3,14 +3,18 @@ export const filters={excludePlayed:false,excludeSaved:false,originals:false,exc
 export const modules={enabled:true,learning:false,neural:true,harmony:true,lyrics:false,onlineLyrics:false,custom:true};
 export type Controls=typeof modules;
 export type Tuning=typeof weights & typeof filters;
-export type Profile=Controls & Tuning;
-export const defaults:Profile={...modules,...weights,...filters};
+export type AnalysisQuality='fast'|'balanced'|'maximum';
+export function cleanQuality(raw:unknown):AnalysisQuality {
+  return raw==='balanced'||raw==='maximum'?raw:'fast';
+}
+export type Profile=Controls & Tuning & {quality:AnalysisQuality};
+export const defaults:Profile={...modules,...weights,...filters,quality:'fast'};
 export const baseTuning:Tuning={...weights,...filters};
 export type Feedback=Map<string,number>;
 export type Reaction='like'|'unlike'|'add'|'repeat'|'half'|'complete'|'early'|'skip'|'reject';
 export const points:Record<Reaction,number>={like:8,unlike:-8,add:10,repeat:6,half:2,complete:2,early:-4,skip:-2,reject:-10};
-export function effective(flags:Controls,base:Tuning,override?:Partial<Tuning>):Profile {
-  return {...(flags.custom?{...base,...override}:baseTuning),...flags};
+export function effective(flags:Controls,base:Tuning,override?:Partial<Tuning>,quality=defaults.quality):Profile {
+  return {...(flags.custom?{...base,...override}:baseTuning),...flags,quality};
 }
 export function cleanTuning(raw:unknown){
   const result:Partial<Tuning>={};

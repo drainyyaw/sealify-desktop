@@ -22,7 +22,7 @@
   import { trackInfo } from './TrackInfo';
   import { artistLabel } from './UploadCredit';
   import TrackFilters from './TrackFilters.svelte';
-  import { emptyFilters,trackMatcher } from './TrackFilters';
+  import { emptyFilters,trackView } from './TrackFilters';
 
   let {player,listKey,title,songs,tracks,tags=[],single=false}:{player:Session;listKey:string;title:string;single?:boolean;
     songs?:Song[];tracks?:CloudTrack[];tags?:string[]}=$props();
@@ -39,8 +39,8 @@
   });
   const shelves=$derived(player.playlists.shelves);
   let filters=$state(emptyFilters());
-  const matches=$derived(trackMatcher(filters,player));
-  const visible=$derived(matches ? shown.filter(row=>matches(row.song)) : shown);
+  const view=$derived(trackView(shown,filters,player,row=>row.song));
+  const visible=$derived(view.items);
   onDestroy(()=>request?.abort());
 
   function resolve(track:CloudTrack):Song|undefined {
@@ -48,7 +48,8 @@
     if(player.canPlay(track))return trackInfo(track);
   }
   function play(song:Song){
-    player.playFrom(song.cloud??song,{songs:shown.map(p=>p.song),source:recommendationSource(listKey,title,single)});
+    const rows=filters.order ? visible : shown;
+    player.playFrom(song.cloud??song,{songs:rows.map(p=>p.song),source:{...recommendationSource(listKey,title,single),sorted:!!filters.order}});
   }
   function action(song:Song,kind:'like'|'next'){
     if(song.cloud)player.remember(song.cloud);
@@ -120,7 +121,7 @@
     {#if single && songs?.[0]?.local!==undefined}Поиск по скачанным трекам{#if listKey==='system:tracks'} для «{title}»{/if}.
     {:else}Плейлист останется без изменений.{/if}</p>
   {#if shown.length}
-    <TrackFilters bind:filters label="Поиск среди похожих треков" total={shown.length} found={visible.length} ready={player.counts.ready} />
+    <TrackFilters bind:filters label="Поиск среди похожих треков" total={shown.length} found={visible.length} ready={player.counts.ready} popularity={view.popularity} />
   {/if}
   {#each visible as {song,match} (song.id)}
     {const playing=$derived(song.id===player.current?.id && player.playing)}
@@ -132,7 +133,7 @@
         </span>
         <span class="text"><TrackTitle item={song} /><small>{artistLabel(song.artist,song.cloud)} · {match.reasons[0]}</small></span>
       </button>
-      <PlayCount {player} id={song.id} />
+      <PlayCount {player} id={song.id} popularity={view.popularity} />
       {#if song.durationMs}<time>{formatTime(song.durationMs)}</time>{/if}
       <MatchReason {match} title={song.title} reject={player.discoverySettings.learning ? ()=>player.discoverySettings.react(song,listKey,'reject') : undefined}/>
       <button class={['icon',{liked}]} aria-label="Любимые в Sealify" title="Любимые в Sealify" aria-pressed={liked} onclick={()=>action(song,'like')}><Heart /></button>

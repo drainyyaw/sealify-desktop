@@ -59,6 +59,7 @@ fn maximize_bounds(hwnd: HWND, proposed: Option<&RECT>) -> Option<(RECT, RECT)> 
         cbSize: size_of::<MONITORINFO>() as u32,
         ..Default::default()
     };
+    // SAFETY: the monitor belongs to the live frame, and info is a sized output buffer.
     unsafe {
         let monitor = match proposed {
             Some(rect) => MonitorFromRect(rect, MONITOR_DEFAULTTONEAREST),
@@ -82,6 +83,7 @@ fn maximize_bounds(hwnd: HWND, proposed: Option<&RECT>) -> Option<(RECT, RECT)> 
                 uEdge: edge,
                 ..Default::default()
             };
+            // SAFETY: the shell reads the monitor rectangle and edge synchronously.
             if unsafe { SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &mut bar) } != 0 {
                 match edge {
                     ABE_BOTTOM => work.bottom -= 1,
@@ -103,6 +105,8 @@ unsafe extern "system" fn frame_proc(
     id: usize,
     _: usize,
 ) -> LRESULT {
+    // SAFETY: comctl32 invokes this on the owner thread. Windows supplies the
+    // corresponding MINMAXINFO, RECT or STYLESTRUCT for this call.
     unsafe {
         match msg {
             WM_GETMINMAXINFO if lp != 0 => {
@@ -159,6 +163,8 @@ unsafe extern "system" fn frame_proc(
 }
 
 fn install_frame(hwnd: HWND) {
+    // SAFETY: setup runs on the thread owning this live main HWND. The subclass
+    // has no borrowed data and is removed before the handle is destroyed.
     unsafe {
         SetWindowSubclass(hwnd, Some(frame_proc), 1, 0);
         SetWindowTheme(hwnd, w!(""), w!(""));
@@ -202,6 +208,8 @@ fn enable_host_brush(hwnd: HWND, build: u32) -> bool {
         size: usize,
     }
     type SetAttribute = unsafe extern "system" fn(HWND, *mut Attribute) -> i32;
+    // SAFETY: user32 is already loaded by the window system. Both setters
+    // copy the input synchronously; the BOOL and policy live through the call.
     unsafe {
         if build >= 22000 {
             let enabled = 1_i32;
@@ -243,6 +251,7 @@ impl Backdrop {
         let queue = if DispatcherQueue::GetForCurrentThread().is_ok() {
             None
         } else {
+            // SAFETY: Tauri owns the current STA and pumps its messages.
             Some(unsafe {
                 CreateDispatcherQueueController(DispatcherQueueOptions {
                     dwSize: size_of::<DispatcherQueueOptions>() as u32,
@@ -253,6 +262,8 @@ impl Backdrop {
         };
         let compositor = Compositor::new()?;
         let interop: ICompositorDesktopInterop = compositor.cast()?;
+        // SAFETY: this thread owns hwnd. A non-topmost target renders behind
+        // the WebView child, leaving its controls and text unfiltered.
         let target = unsafe { interop.CreateDesktopWindowTarget(hwnd, false)? };
         let shape = compositor.CreateRoundedRectangleGeometry()?;
         let visual = compositor.CreateSpriteVisual()?;
@@ -282,6 +293,7 @@ impl Backdrop {
 
     fn resize(&self, hwnd: HWND, maximized: bool, radius: f32) -> Result<(), &'static str> {
         let mut rect = RECT::default();
+        // SAFETY: both callers use the live main HWND on the window thread.
         if unsafe { GetClientRect(hwnd, &mut rect) } == 0 {
             return Err(ERROR);
         }
@@ -393,6 +405,7 @@ pub fn window_event(window: &Window, event: &WindowEvent) {
     let Ok(hwnd) = window.hwnd() else {
         return;
     };
+    // SAFETY: these are read-only queries on the main window during resize.
     let (minimized, maximized) = unsafe { (IsIconic(hwnd.0) != 0, IsZoomed(hwnd.0) != 0) };
     if !minimized && frame.maximized.swap(maximized, Ordering::Relaxed) != maximized {
         let _ = window.emit_to(window.label(), "frame-maximized", maximized);
@@ -400,6 +413,7 @@ pub fn window_event(window: &Window, event: &WindowEvent) {
     let changed = frame.minimized.swap(minimized, Ordering::Relaxed) != minimized;
     if changed && let Some(view) = window.get_webview_window("main") {
         let _ = view.with_webview(move |webview| {
+            // SAFETY: Tauri runs this callback on the controller's STA.
             let _ = unsafe { webview.controller().SetIsVisible(!minimized) };
         });
     }

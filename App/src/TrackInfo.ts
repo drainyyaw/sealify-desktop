@@ -3,14 +3,14 @@ import type { Credit, Listing, Release } from './Artists';
 import { MemoryCache } from './MemoryCache.ts';
 import type { Song } from './Session.svelte';
 import { trackUrl, type CloudTrack } from './SoundCloud.ts';
-import { uploadCredit } from './UploadCredit.ts';
+import { displayCredit } from './UploadCredit.ts';
 
 export type TrackInfo = Song & {
   credit?:Credit; release?:Release; source?:string;
 };
 
 export function trackInfo(track:CloudTrack, display?:Credit, cover?:string, row?:Listing):TrackInfo {
-  const label=display && (display.title!==track.title || display.artist!==track.artist) ? display : uploadCredit(track) ?? track;
+  const label=displayCredit(track,display);
   return {id:track.url,cloud:track,title:label.title || track.title,artist:label.artist || track.artist,
     durationMs:display?.durationMs || track.durationMs,artwork:cover || track.artwork || row?.release?.artwork,
     credit:display ?? row?.credit,release:row?.release};

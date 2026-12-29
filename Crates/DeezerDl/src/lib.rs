@@ -1,3 +1,16 @@
+//! # Example
+//!
+//! ```no_run
+//! use deezer_dl::Deezer;
+//!
+//! # async fn run() -> Result<(), deezer_dl::Error> {
+//! let dz = Deezer::anonymous()?;
+//! let track = dz.track("3135556").await?;
+//! println!("{} — {}", track.artist, track.title);
+//! # Ok(())
+//! # }
+//! ```
+
 pub mod error;
 
 use std::path::Path;
@@ -83,7 +96,10 @@ impl Deezer {
             let cookie = format!("arl={arl}; Domain=.deezer.com");
             builder = builder.cookie_store(true);
             let jar = reqwest::cookie::Jar::default();
-            jar.add_cookie_str(&cookie, &reqwest::Url::parse("https://www.deezer.com").unwrap());
+            jar.add_cookie_str(
+                &cookie,
+                &reqwest::Url::parse("https://www.deezer.com").unwrap(),
+            );
             builder = builder.cookie_provider(std::sync::Arc::new(jar));
         }
         let http = builder.build()?;
@@ -109,9 +125,7 @@ impl Deezer {
     }
 
     async fn session(&self) -> Result<(String, Option<String>)> {
-        let url = format!(
-            "{GW}?method=deezer.getUserData&input=3&api_version=1.0&api_token=null"
-        );
+        let url = format!("{GW}?method=deezer.getUserData&input=3&api_version=1.0&api_token=null");
         let resp = self.http.get(&url).send().await?;
         let status = resp.status();
         let body = resp.text().await?;
@@ -123,7 +137,9 @@ impl Deezer {
             });
         }
         let data: GwResponse = serde_json::from_str(&body)?;
-        let results = data.results.ok_or_else(|| Error::Other("no results".into()))?;
+        let results = data
+            .results
+            .ok_or_else(|| Error::Other("no results".into()))?;
         let user: UserData = serde_json::from_value(results)?;
         let csrf = user
             .check_form
@@ -141,8 +157,16 @@ impl Deezer {
         if data.get("error").is_some() {
             return Err(Error::NotFound(format!("track id {id}")));
         }
-        let title = data["title"].as_str().unwrap_or_default().trim().to_string();
-        let artist = data["artist"]["name"].as_str().unwrap_or_default().trim().to_string();
+        let title = data["title"]
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let artist = data["artist"]["name"]
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         if title.is_empty() || artist.is_empty() {
             return Err(Error::NotFound(format!("track id {id}")));
         }
@@ -162,7 +186,11 @@ impl Deezer {
         if data.get("error").is_some() {
             return Err(Error::NotFound(format!("playlist id {id}")));
         }
-        let title = data["title"].as_str().unwrap_or_default().trim().to_string();
+        let title = data["title"]
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         let tracks = data["tracks"]["data"]
             .as_array()
             .into_iter()
@@ -207,7 +235,11 @@ impl Deezer {
             .collect();
         let title_url = format!("{API}/album/{id}");
         let meta = self.get_json(&title_url).await?;
-        let title = meta["title"].as_str().unwrap_or_default().trim().to_string();
+        let title = meta["title"]
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         Ok(Playlist {
             id: data["id"].as_u64().unwrap_or_default(),
             title,
@@ -278,7 +310,7 @@ impl Deezer {
 
     async fn download_via_youtube(&self, track: &Track, out_dir: &Path) -> Result<Downloaded> {
         match self.download_via_soundcloud(track, out_dir).await {
-            Ok(done) => return Ok(done),
+            Ok(done) => Ok(done),
             Err(_) => self.download_via_youtube_only(track, out_dir).await,
         }
     }
@@ -301,7 +333,11 @@ impl Deezer {
                     && (expected_ms == 0 || t.duration.abs_diff(expected_ms) <= 3000)
             })
             .filter_map(|t| {
-                let uploader = t.user.as_ref().map(|u| u.username.as_str()).unwrap_or_default();
+                let uploader = t
+                    .user
+                    .as_ref()
+                    .map(|u| u.username.as_str())
+                    .unwrap_or_default();
                 let score = score_candidate(&track.artist, &track.title, uploader, &t.title);
                 (score >= 2).then_some((score, t))
             })
@@ -324,7 +360,10 @@ impl Deezer {
     async fn download_via_youtube_only(&self, track: &Track, out_dir: &Path) -> Result<Downloaded> {
         let yt = youtube_dl::Youtube::new();
         let query = format!("{} {}", track.artist, track.title);
-        let hits = yt.search(&query).await.map_err(|e| Error::Other(format!("youtube search: {e}")))?;
+        let hits = yt
+            .search(&query)
+            .await
+            .map_err(|e| Error::Other(format!("youtube search: {e}")))?;
         let hit = hits
             .iter()
             .filter(|h| {
@@ -339,7 +378,10 @@ impl Deezer {
             .map(|(_, h)| h)
             .ok_or_else(|| Error::NoStream(format!("no youtube match for {query}")))?;
         let watch = format!("https://www.youtube.com/watch?v={}", hit.id);
-        let info = yt.resolve(&watch).await.map_err(|e| Error::Other(format!("youtube resolve: {e}")))?;
+        let info = yt
+            .resolve(&watch)
+            .await
+            .map_err(|e| Error::Other(format!("youtube resolve: {e}")))?;
         let audio = yt
             .download_audio(&info, None)
             .await
@@ -377,7 +419,11 @@ impl Deezer {
             .await?
             .json()
             .await?;
-        if let Some(err) = data.get("error").and_then(|e| e.as_str()).filter(|s| !s.is_empty()) {
+        if let Some(err) = data
+            .get("error")
+            .and_then(|e| e.as_str())
+            .filter(|s| !s.is_empty())
+        {
             return Err(Error::Other(format!("song.getData: {err}")));
         }
         let token = data["results"]["TRACK_TOKEN"]
@@ -400,7 +446,11 @@ impl Deezer {
             .await?
             .json()
             .await?;
-        if let Some(errs) = data.get("errors").and_then(|e| e.as_array()).filter(|a| !a.is_empty()) {
+        if let Some(errs) = data
+            .get("errors")
+            .and_then(|e| e.as_array())
+            .filter(|a| !a.is_empty())
+        {
             let msg = errs[0]["message"].as_str().unwrap_or("unknown");
             return Err(Error::Other(format!("get_url: {msg}")));
         }
@@ -412,7 +462,10 @@ impl Deezer {
 
     pub async fn download_preview(&self, track: &Track, out_dir: &Path) -> Result<Downloaded> {
         let Some(url) = track.preview_url.clone() else {
-            return Err(Error::NoStream(format!("track {} has no preview", track.id)));
+            return Err(Error::NoStream(format!(
+                "track {} has no preview",
+                track.id
+            )));
         };
         let path = out_dir.join(format!(
             "{} - {} (preview).mp3",
@@ -477,7 +530,8 @@ pub enum Resource {
 
 pub fn parse_track_url(input: &str) -> Option<String> {
     let input = input.trim().trim_end_matches('/');
-    let rest = input.strip_prefix("https://www.deezer.com/track/")
+    let rest = input
+        .strip_prefix("https://www.deezer.com/track/")
         .or_else(|| input.strip_prefix("https://deezer.com/track/"))?;
     let id: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
     (!id.is_empty()).then_some(id)
@@ -485,7 +539,8 @@ pub fn parse_track_url(input: &str) -> Option<String> {
 
 pub fn parse_playlist_url(input: &str) -> Option<String> {
     let input = input.trim().trim_end_matches('/');
-    let rest = input.strip_prefix("https://www.deezer.com/playlist/")
+    let rest = input
+        .strip_prefix("https://www.deezer.com/playlist/")
         .or_else(|| input.strip_prefix("https://deezer.com/playlist/"))?;
     let id: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
     (!id.is_empty()).then_some(id)
@@ -493,7 +548,8 @@ pub fn parse_playlist_url(input: &str) -> Option<String> {
 
 pub fn parse_album_url(input: &str) -> Option<String> {
     let input = input.trim().trim_end_matches('/');
-    let rest = input.strip_prefix("https://www.deezer.com/album/")
+    let rest = input
+        .strip_prefix("https://www.deezer.com/album/")
         .or_else(|| input.strip_prefix("https://deezer.com/album/"))?;
     let id: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
     (!id.is_empty()).then_some(id)
@@ -563,9 +619,22 @@ fn score_candidate(
         score += 2;
     }
     const VERSION_WORDS: &[&str] = &[
-        "remix", "bootleg", "edit", "cover", "live", "sped up", "slowed",
-        "nightcore", "remaster", "remastered", "karaoke", "instrumental",
-        "acoustic", "rework", "flip", "mashup",
+        "remix",
+        "bootleg",
+        "edit",
+        "cover",
+        "live",
+        "sped up",
+        "slowed",
+        "nightcore",
+        "remaster",
+        "remastered",
+        "karaoke",
+        "instrumental",
+        "acoustic",
+        "rework",
+        "flip",
+        "mashup",
     ];
     for word in VERSION_WORDS {
         if c_full.contains(word) && !normalize(query_title).contains(word) {
@@ -610,7 +679,9 @@ fn url_encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
             _ => {
                 out.push('%');
                 out.push_str(&format!("{b:02X}"));

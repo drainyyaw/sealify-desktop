@@ -79,13 +79,14 @@ fn embedded_list(body: &str, id: &str) -> Option<PlaylistPage> {
 }
 
 pub(super) async fn playlist(client: &SearchClient, id: &str) -> Result<PlaylistPage, String> {
-    let url = Url::parse(&format!("https://embed.spotify.com/playlist/{id}"))
-        .map_err(|_| INVALID)?;
+    let url =
+        Url::parse(&format!("https://embed.spotify.com/playlist/{id}")).map_err(|_| INVALID)?;
     let body = html(client, url, 2 * 1024 * 1024)
         .await
         .map_err(|e| format!("Spotify: {e}"))?;
-    embedded_list(&body, id)
-        .ok_or_else(|| "Spotify не показал треклист. Проверьте, что плейлист открыт для всех.".into())
+    embedded_list(&body, id).ok_or_else(|| {
+        "Spotify не показал треклист. Проверьте, что плейлист открыт для всех.".into()
+    })
 }
 
 pub(super) async fn playlist_api(
@@ -94,7 +95,7 @@ pub(super) async fn playlist_api(
     token: &str,
 ) -> Result<PlaylistPage, String> {
     let url = Url::parse(&format!(
-        "https://api.spotify.com/v1/playlists/{id}?fields=id,name,tracks.total,tracks.items(track(id,name,duration_ms,artists(name),album(images),external_urls)),tracks.next"
+        "https://api.spotify.com/v1/playlists/{id}?fields=id,name,tracks.total,tracks.items(track(id,name,duration_ms,popularity,artists(name),album(images),external_urls)),tracks.next"
     ))
     .map_err(|_| INVALID)?;
     let request = client
@@ -139,6 +140,7 @@ fn api_list(data: &Value, id: &str) -> Option<PlaylistPage> {
                 .and_then(|a| a.first())
                 .and_then(|a| text(&a["name"]))?;
             let mut row = Record::new(Provider::Spotify, &url, title, artist)?;
+            row.popularity = track["popularity"].as_u64().filter(|n| *n <= 100);
             row.duration_ms = track["duration_ms"]
                 .as_u64()
                 .filter(|ms| (1..=86_400_000).contains(ms));
@@ -150,7 +152,10 @@ fn api_list(data: &Value, id: &str) -> Option<PlaylistPage> {
             Some(row)
         })
         .collect();
-    let total = tracks_obj["total"].as_u64().unwrap_or_default().max(items.len() as u64);
+    let total = tracks_obj["total"]
+        .as_u64()
+        .unwrap_or_default()
+        .max(items.len() as u64);
     Some(PlaylistPage {
         title: text(&data["name"]).map(str::to_owned),
         total: Some(total),
@@ -201,7 +206,7 @@ mod tests {
             "tracks": {
                 "total": 140,
                 "items": [
-                    {"track": {"id":"11dFghVXANMlKmJXsNCbNl","name":"One","duration_ms":125500,
+                    {"track": {"id":"11dFghVXANMlKmJXsNCbNl","name":"One","duration_ms":125500,"popularity":73,
                         "artists":[{"name":"Band"}],
                         "album":{"images":[{"url":"https://i.scdn.co/image/ab67616d0000b273demo"}]}}},
                     {"track": {"id":"21dFghVXANMlKmJXsNCbNl","name":"Two","duration_ms":121000,
@@ -215,6 +220,8 @@ mod tests {
         assert_eq!(result.total, Some(140));
         assert_eq!(result.tracks.len(), 2);
         assert_eq!(result.tracks[0].duration_ms, Some(125500));
+        assert_eq!(result.tracks[0].popularity, Some(73));
+        assert_eq!(result.tracks[1].popularity, None);
         assert_eq!(result.tracks[0].artist, "Band");
         assert_eq!(
             result.tracks[0].url,

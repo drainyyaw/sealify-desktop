@@ -10,7 +10,10 @@ fn wide(s: &str) -> Vec<u16> {
 #[ignore = "probe: WinHTTP GET with YT_TEST_URL and YT_RANGE_END"]
 fn winhttp_range_probe() {
     let url = std::env::var("YT_TEST_URL").unwrap();
-    let end: u64 = std::env::var("YT_RANGE_END").unwrap_or_else(|_| "65535".into()).parse().unwrap();
+    let end: u64 = std::env::var("YT_RANGE_END")
+        .unwrap_or_else(|_| "65535".into())
+        .parse()
+        .unwrap();
     let rest = url.strip_prefix("https://").unwrap().to_owned();
     let host_end = rest.find('/').unwrap();
     let host = wide(&rest[..host_end]);
@@ -36,7 +39,8 @@ fn winhttp_range_probe() {
             WINHTTP_FLAG_SECURE,
         );
         let range = wide(&format!("Range: bytes=0-{end}"));
-        let added = WinHttpAddRequestHeaders(req, &range[..range.len() - 1], WINHTTP_ADDREQ_FLAG_ADD);
+        let added =
+            WinHttpAddRequestHeaders(req, &range[..range.len() - 1], WINHTTP_ADDREQ_FLAG_ADD);
         WinHttpSendRequest(req, None, None, 0, 0, 0).unwrap();
         WinHttpReceiveResponse(req, std::ptr::null_mut()).unwrap();
         let mut status = 0u32;
@@ -49,7 +53,10 @@ fn winhttp_range_probe() {
             &mut size,
             std::ptr::null_mut(),
         );
-        println!("range 0-{end}: header added={}, status {status}", added.is_ok());
+        println!(
+            "range 0-{end}: header added={}, status {status}",
+            added.is_ok()
+        );
         let _ = WinHttpCloseHandle(req);
         let _ = WinHttpCloseHandle(conn);
         let _ = WinHttpCloseHandle(session);
@@ -68,7 +75,10 @@ fn winhttp_context_sequence() {
             PCWSTR::null(),
             0,
         );
-        for (name, extra) in [("ANDROID", r#""androidSdkVersion":30"#), ("IOS", r#""deviceModel":"iPhone16,2""#)] {
+        for (name, extra) in [
+            ("ANDROID", r#""androidSdkVersion":30"#),
+            ("IOS", r#""deviceModel":"iPhone16,2""#),
+        ] {
             let body = format!(
                 r#"{{"context":{{"client":{{"clientName":"{name}","clientVersion":"20.10.38",{extra}}}}},"videoId":"BnPSlU0EimI"}}"#
             );
@@ -111,13 +121,19 @@ fn winhttp_context_sequence() {
             let _ = WinHttpCloseHandle(req);
             let _ = WinHttpCloseHandle(conn);
             let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-            println!("{name}: playability={}", json["playabilityStatus"]["status"].as_str().unwrap_or("?"));
+            println!(
+                "{name}: playability={}",
+                json["playabilityStatus"]["status"].as_str().unwrap_or("?")
+            );
             let Some(url) = json["streamingData"]["adaptiveFormats"]
                 .as_array()
                 .into_iter()
                 .flatten()
                 .find(|f| {
-                    f["mimeType"].as_str().unwrap_or_default().starts_with("audio/mp4")
+                    f["mimeType"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .starts_with("audio/mp4")
                         && f["url"].is_string()
                 })
                 .and_then(|f| f["url"].as_str())
@@ -141,7 +157,8 @@ fn winhttp_context_sequence() {
                 WINHTTP_FLAG_SECURE,
             );
             let range = wide("Range: bytes=0-262143");
-            let _ = WinHttpAddRequestHeaders(req, &range[..range.len() - 1], WINHTTP_ADDREQ_FLAG_ADD);
+            let _ =
+                WinHttpAddRequestHeaders(req, &range[..range.len() - 1], WINHTTP_ADDREQ_FLAG_ADD);
             WinHttpSendRequest(req, None, None, 0, 0, 0).unwrap();
             WinHttpReceiveResponse(req, std::ptr::null_mut()).unwrap();
             let mut status = 0u32;

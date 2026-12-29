@@ -105,6 +105,8 @@ pub(crate) fn open(window: &WebviewWindow, page: &str) -> Result<(), &'static st
     }
     let owner = window.hwnd().map_err(|_| OPEN_ERROR)?;
     let url: Vec<u16> = page.encode_utf16().chain([0]).collect();
+    // SAFETY: the HTTPS URL is a validated NUL-terminated argument. Windows chooses
+    // the browser registered by the user; no command line is constructed.
     let result = unsafe {
         ShellExecuteW(
             owner.0,

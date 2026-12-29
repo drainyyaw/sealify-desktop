@@ -26,7 +26,6 @@ export class TrackSearch {
   typed = $state('');
   literal = $state(false);
   private spelling=$state('');
-  matchedTerm=$derived(this.spelling || this.term);
   private atTitle=$derived(atTitleSearch(this.term));
   private shortcut=$derived(this.literal ? undefined : artistShortcut(this.typed));
   private retried=false;
@@ -68,7 +67,7 @@ export class TrackSearch {
   private localArtists=$derived.by(()=>{
     if (!this.term || this.term.includes('://') || this.term.startsWith('@')) return [];
     const source=this.source;
-    const search=artistSearch(this.matchedTerm);
+    const search=artistSearch(this.term);
     return this.local().filter(t=>(source==='all' || sourceOf(t)===source) &&
       (search.score(t.artist)>=120 || search.score(uploadCredit(t)?.lead)>=120));
   });
@@ -76,8 +75,14 @@ export class TrackSearch {
     if (!this.term || this.term.includes('://')) return [];
     if (this.directArtist) return [this.directArtist];
     const tracks=this.publication?.tracks ?? [...this.profileTracks,...this.sound,...this.other,...this.seeds,...this.suggestions];
-    return artistCards(this.matchedTerm,[...tracks,...this.localArtists],this.directory,this.headings,this.albumHits);
+    return artistCards(this.term,[...tracks,...this.localArtists],this.directory,this.headings,this.albumHits);
   });
+  private hasExactMatch=$derived.by(()=>{
+    const search=songSearch(this.term);
+    return this.artists.some(a=>search.matchesArtist(a.name) || search.matchesArtist(a.handle)) ||
+      [this.headings,this.albumHits,this.suggestions,this.seeds,this.sound,this.other].some(rows=>rows.some(row=>search.score(row)>=136));
+  });
+  matchedTerm=$derived(this.spelling && !this.hasExactMatch ? this.spelling : this.term);
   private linkJob?: Promise<CloudTrack[] | undefined>;
   private request = new AbortController();
   private pages = new MemoryCache<CloudTrack[]>(56, 120_000);
@@ -98,6 +103,7 @@ export class TrackSearch {
     return rows;
   });
   private queries = new MemoryCache<SearchHit[]>(32, 90_000);
+  private recentNames=new Map<string,{title:string;artist?:string}>();
   private preferred = new MemoryCache<CloudTrack>(32, 180_000);
   private readonly local: () => CloudTrack[];
 
@@ -340,7 +346,14 @@ export class TrackSearch {
     const rows=await searchTracks(term,signal);
     signal.throwIfAborted();
     if (!Array.isArray(rows)) return [];
-    if (rows.length) this.queries.set(key,rows);
+    if (rows.length) {
+      this.queries.set(key,rows);
+      for(const {url,title,artist} of rows.slice(0,12)){
+        this.recentNames.delete(url);
+        this.recentNames.set(url,{title,artist});
+      }
+      while(this.recentNames.size>128)this.recentNames.delete(this.recentNames.keys().next().value!);
+    }
     return rows;
   }
 
@@ -368,10 +381,8 @@ export class TrackSearch {
 
   private trySpelling(rows:{title:string;artist?:string}[],token:number) {
     if (this.retried || this.literal || this.source!=='all' || !rows.length || this.directArtist || token!==this.runId) return;
-    const search=songSearch(this.term);
-    if (this.headings.some(row=>search.score(row)>=136) || this.results.some(hit=>search.score(hit.cloud)>=136)) return;
     const suggestion=nearbyQuery(this.term,rows);
-    if (!suggestion || normalize(suggestion)===normalize(this.term)) return;
+    if (!suggestion || normalize(suggestion)===normalize(this.term) || this.hasExactMatch) return;
     this.retried=true;
     this.pending++;
     const signal=AbortSignal.any([this.request.signal,AbortSignal.timeout(10_000)]);
@@ -379,7 +390,7 @@ export class TrackSearch {
       if (signal.aborted || token!==this.runId) return;
       const corrected=songSearch(suggestion);
       const extra=hits.filter(row=>corrected.score(row)>=95 && !this.headings.some(h=>h.url===row.url));
-      if (!extra.length || this.headings.some(row=>search.score(row)>=136)) return;
+      if (!extra.length || this.hasExactMatch) return;
       this.spelling=suggestion;
       this.headings=[...this.headings,...extra];
       await discoverSongs(suggestion,extra,signal,tracks=>{
@@ -491,7 +502,7 @@ export class TrackSearch {
     const typed=input.trim().replace(/\s+/g,' ');
     if (!typed) return this.reset();
     const catalog=this.catalog();
-    const term=confirmed ?? (literal ? typed : searchQuery(typed,catalog));
+    const term=confirmed ?? (literal ? typed : searchQuery(typed,[...catalog,...this.recentNames.values()],'catalog'));
     const direct = (this.source==='soundcloud' || this.source==='all') && /^@[-a-z0-9_]{1,128}$/i.test(term);
     if (!confirmed && this.typed===typed && this.literal===literal && !this.error) {
       if (!immediate) return;
@@ -662,8 +673,7 @@ export class TrackSearch {
           const candidate=songSearch(layout.term);
           const more=await this.searchHits(layout.term,signal).catch(()=>[]);
           if (token!==this.runId || signal.aborted) return;
-          if (more.some(row=>candidate.score(row)>=105) && !this.results.some(r=>search.score(r.cloud)>=105) &&
-              !this.artists.some(a=>search.matchesArtist(a.name))) {
+          if (more.some(row=>candidate.score(row)>=105) && !this.results.some(r=>search.score(r.cloud)>=105) && !this.hasExactMatch) {
             this.run(this.typed,true,false,layout.term);
             return;
           }

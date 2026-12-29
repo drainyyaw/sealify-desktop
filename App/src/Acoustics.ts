@@ -78,11 +78,20 @@ export function harmonicMatch(a:Harmony,b:Harmony){
 }
 
 const profiles=new MemoryCache<Acoustics|null>(384,1_800_000);
-const cacheKey=(track:CloudTrack,offline:boolean,p:Profile)=>(offline?`clip:${+p.harmony}${+p.neural}:`:'wave:')+track.url;
+const copies=new MemoryCache<number>(384,1_800_000);
+let nextCopy=0;
+const clipKey=(copy:number,p:Profile)=>`clip:${copy}:${p.quality}:${+p.harmony}${+p.neural}`;
+export function forgetAudio(id:string){
+  copies.delete(id);
+}
 export function knownAudio(track:CloudTrack,offline:boolean,p=defaults) {
-  const key=cacheKey(track,offline,p);
+  if(offline){
+    const copy=copies.get(track.url);
+    return copy===undefined?undefined:profiles.get(clipKey(copy,p));
+  }
+  const key='wave:'+track.url;
   const profile=profiles.get(key);
-  if(profile!==undefined || offline)return profile;
+  if(profile!==undefined)return profile;
   const wave=cachedWaveform(track.url);
   if(wave){
     const audio=describeWave(wave)??null;
@@ -96,9 +105,14 @@ export async function analyseAudio(track:CloudTrack,offline:boolean,signal:Abort
   if(known!==undefined)return known;
   signal.throwIfAborted();
   let profile:Acoustics|undefined;
+  let key='wave:'+track.url;
   if(offline){
-    const data=await invoke<Excerpt|null>('recommendation_audio',{id:track.url,neural:p.neural,harmony:p.harmony});
+    const copy=copies.get(track.url)??++nextCopy;
+    copies.set(track.url,copy);
+    key=clipKey(copy,p);
+    const data=await invoke<Excerpt|null>('recommendation_audio',{id:track.url,neural:p.neural,harmony:p.harmony,quality:p.quality});
     signal.throwIfAborted();
+    if(copies.get(track.url)!==copy)return;
     if(data?.levels && Number.isFinite(data.bass) && Number.isFinite(data.treble)) {
       profile=describeWave(data.levels,true);
       if(profile){
@@ -112,6 +126,6 @@ export async function analyseAudio(track:CloudTrack,offline:boolean,signal:Abort
     if(wave)profile=describeWave(wave);
   }else return;
   signal.throwIfAborted();
-  if(profile || offline)profiles.set(cacheKey(track,offline,p),profile??null);
+  if(profile || offline)profiles.set(key,profile??null);
   return profile;
 }

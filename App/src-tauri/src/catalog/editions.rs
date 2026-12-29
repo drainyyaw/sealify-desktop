@@ -150,6 +150,7 @@ fn deezer_row(s: &Value, album: &str, upc: Option<&str>) -> Option<Record> {
         text(&s["artist"]["name"])?,
     )?;
     row.duration_ms = Some(s["duration"].as_u64().filter(|n| (1..=86400).contains(n))? * 1000);
+    row.popularity = super::providers::count(&s["rank"]);
     row.isrc = isrc(&s["isrc"]);
     row.upc = upc.map(str::to_owned);
     row.album_title = Some(album.into());

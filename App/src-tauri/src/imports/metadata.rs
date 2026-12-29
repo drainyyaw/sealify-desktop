@@ -1,7 +1,7 @@
-use super::{audio_file, ordinary, regular_size};
+use super::{audio_file, edits, ordinary, regular_size};
 use crate::{library, storage};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use sealify_core::Tags;
+use sealify_core::{Cover, Tags};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -14,6 +14,14 @@ pub(super) const LINKS: &str = "file-links-v1.json";
 const LIMIT: u64 = 64 * 1024;
 static JOBS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
+fn revision(path: &Path) -> u8 {
+    if super::extension(path) == Some("wav") {
+        3
+    } else {
+        2
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Scan {
@@ -24,6 +32,8 @@ pub struct Scan {
     tags: Tags,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     links: Option<Links>,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub(super) edits: Option<edits::Edits>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -127,17 +137,73 @@ fn stamp(path: &Path) -> Option<(u64, u64)> {
         .then(|| (storage::modified_us(&meta), meta.len()))
 }
 
+pub(super) fn read_tags(path: &Path, wav: bool) -> Option<(Tags, Option<Cover>)> {
+    use lofty::{
+        config::ParseOptions,
+        file::AudioFile,
+        iff::wav::WavFile,
+        picture::PictureType,
+        tag::{ItemKey, Tag},
+    };
+    let (mut tags, mut cover) = sealify_core::read_tags(path)?;
+    if wav
+        && let Ok(mut file) = fs::File::open(path)
+        && let Ok(mut parsed) =
+            WavFile::read_from(&mut file, ParseOptions::new().read_properties(false))
+        && let Some(id3) = parsed.remove_id3v2()
+    {
+        let tag = Tag::from(id3);
+        for (slot, key, limit) in [
+            (&mut tags.title, ItemKey::TrackTitle, 300),
+            (&mut tags.artist, ItemKey::TrackArtist, 300),
+            (&mut tags.album, ItemKey::AlbumTitle, 300),
+            (&mut tags.album_artist, ItemKey::AlbumArtist, 300),
+            (&mut tags.genre, ItemKey::Genre, 100),
+            (&mut tags.date, ItemKey::RecordingDate, 32),
+            (&mut tags.track, ItemKey::TrackNumber, 24),
+            (&mut tags.bpm, ItemKey::IntegerBpm, 12),
+            (&mut tags.composer, ItemKey::Composer, 300),
+            (&mut tags.comment, ItemKey::Comment, 2048),
+        ] {
+            if let Some(value) = tag.get_string(key).map(str::trim).filter(|s| !s.is_empty()) {
+                *slot = Some(
+                    value
+                        .chars()
+                        .filter(|c| !c.is_control() || *c == '\n')
+                        .take(limit)
+                        .collect(),
+                );
+            }
+        }
+        if let Some(picture) = tag
+            .get_picture_type(PictureType::CoverFront)
+            .or_else(|| tag.get_picture_type(PictureType::Other))
+            .filter(|p| (1..=8 * 1024 * 1024).contains(&p.data().len()))
+        {
+            cover = Some(Cover {
+                data: picture.data().to_vec(),
+                media_type: picture
+                    .mime_type()
+                    .map_or("image/jpeg", |m| m.as_str())
+                    .into(),
+            });
+        }
+    }
+    Some((tags, cover))
+}
+
 pub(super) fn remember(path: &Path, tags: &Tags, has_cover: bool) {
     if let Some((modified, bytes)) = stamp(path) {
         cache(
             path,
             &Scan {
-                revision: 2,
+                revision: revision(path),
                 modified,
                 bytes,
                 has_cover,
                 tags: tags.clone(),
                 links: None,
+                edits: None,
             },
         );
     }
@@ -158,25 +224,33 @@ fn scan(path: &Path, refresh: bool) -> Option<Scan> {
         && regular_size(&index).is_some_and(|n| n <= LIMIT)
         && let Ok(data) = fs::read(&index)
         && let Ok(row) = serde_json::from_slice::<Scan>(&data)
-        && row.revision == 2
+        && row.revision == revision(path)
         && (row.modified, row.bytes) == (modified, bytes)
     {
         return Some(row);
     }
-    let (tags, cover) = sealify_core::read_tags(path)?;
+    let (tags, cover) = read_tags(path, super::extension(path) == Some("wav"))?;
     if stamp(path)? != (modified, bytes) {
         return None;
     }
     let result = Scan {
-        revision: 2,
+        revision: revision(path),
         modified,
         bytes,
         has_cover: cover.is_some(),
         tags,
         links: None,
+        edits: None,
     };
     cache(path, &result);
     Some(result)
+}
+
+pub(super) fn local_scan(path: &Path, refresh: bool) -> Option<Scan> {
+    let mut data = scan(path, refresh)?;
+    data.links = read_links(path, &data);
+    data.edits = edits::load(path);
+    Some(data)
 }
 
 #[tauri::command]
@@ -195,11 +269,11 @@ pub async fn file_tags(
         ids.into_iter()
             .filter_map(|id| {
                 let audio = location(&app, &id)?;
-                let mut data = scan(&audio, refresh.unwrap_or(false))?;
-                data.links = if id.starts_with("local:") {
-                    read_links(&audio, &data)
+                let refresh = refresh.unwrap_or(false);
+                let data = if id.starts_with("local:") {
+                    local_scan(&audio, refresh)?
                 } else {
-                    None
+                    scan(&audio, refresh)?
                 };
                 Some((id, data))
             })
@@ -216,7 +290,7 @@ pub async fn embedded_cover(app: AppHandle, id: String) -> Option<String> {
         let _permit = permit;
         let path = location(&app, &id)?;
         stamp(&path)?;
-        let cover = sealify_core::read_tags(&path)?.1?;
+        let cover = read_tags(&path, super::extension(&path) == Some("wav"))?.1?;
         let mime = match cover.media_type.as_str() {
             "image/png" => "png",
             "image/webp" => "webp",

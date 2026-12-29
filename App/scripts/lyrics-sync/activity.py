@@ -1,3 +1,4 @@
+"""Silero VAD: vocal intervals in the original, uninterrupted 16 kHz clock."""
 import hashlib
 import re
 
@@ -50,6 +51,7 @@ def intervals(scores, duration):
 
 
 def estimate(lines, spans, left, right):
+    """Distribute lines over detected voice only, excluding instrumental gaps."""
     clips = [(max(a, left), min(b, right)) for a, b in spans if min(b, right)-max(a, left) >= 240]
     total = sum(b-a for a, b in clips)
     if total < 240*len(lines):
@@ -75,6 +77,7 @@ def estimate(lines, spans, left, right):
 
 
 def voice_timeline(lines, spans, duration, anchors=None):
+    """Keep CTC matches fixed. Fill foreign/short rows only in real voice gaps."""
     events = []
     left, first = 0, 0
     for row, (start, end, review) in [*(anchors or {}).items(), (len(lines), (duration, duration, False))]:

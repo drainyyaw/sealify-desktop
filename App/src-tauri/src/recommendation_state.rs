@@ -1,4 +1,5 @@
 use crate::storage;
+use serde::Deserialize;
 use serde_json::Value;
 use std::{fs, os::windows::fs::MetadataExt, path::PathBuf, sync::Mutex};
 use tauri::{AppHandle, Manager, State};
@@ -23,6 +24,10 @@ fn valid(data: &str) -> bool {
     };
     v["version"] == 1
         && v["enabled"].is_boolean()
+        && v.get("quality").is_none_or(|quality| {
+            quality.is_string()
+                && crate::recommendation_audio::AnalysisQuality::deserialize(quality).is_ok()
+        })
         && tuning(&v["base"])
         && v["lists"].as_object().is_some_and(|lists| {
             lists.len() <= 4096 && lists.iter().all(|(k, t)| k.len() <= 2048 && tuning(t))
@@ -121,6 +126,20 @@ pub fn recommendation_state(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn quality_is_optional_and_limited_to_supported_modes() {
+        let mut v = serde_json::json!({"version":1,"enabled":false,"base":{"sound":70},"lists":{},"feedback":[]});
+        assert!(valid(&v.to_string()));
+        for mode in ["fast", "balanced", "maximum"] {
+            v["quality"] = mode.into();
+            assert!(valid(&v.to_string()));
+        }
+        for bad in ["unknown".into(), false.into(), 1.into(), Value::Null] {
+            v["quality"] = bad;
+            assert!(!valid(&v.to_string()));
+        }
+    }
+
     #[test]
     fn bounded_profile() {
         let mut v = serde_json::json!({"version":1,"enabled":false,"base":{"sound":70},"lists":{"mix:Test":{"mood":0}},"feedback":[["artist",-4]]});

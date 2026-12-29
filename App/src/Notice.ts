@@ -1,5 +1,5 @@
 import type { Hit } from './Player';
-import type { CoverAccent } from './Accent';
+import type { CoverAccent, MaterialPalette, MaterialSettings } from './Accent';
 import { sleevePose, waveHits } from './Sleeve';
 
 export const designs={vinyl:'Винил',poster:'Постер'};
@@ -32,6 +32,7 @@ export const defaultNotice:NoticeOptions={mode:'desktop',position:'topRight',sho
 export type NoticeAction='prev'|'toggle'|'next'|'closed';
 export type NoticeData={
   serial:number; title:string; artist:string; id:string; artwork?:string; duration:number; manual?:string;
+  fallbackArtwork?:string; material?:MaterialSettings; palette?:MaterialPalette;
   options:NoticeOptions; speed:number; tone:'dark'|'milk'; preview:boolean; demo:boolean; color:string;
 };
 export type NoticeClock={position:number; playing:boolean; waveform?:Uint8Array; rhythm?:Hit[]};

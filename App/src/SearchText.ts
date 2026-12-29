@@ -38,6 +38,11 @@ export function typoDistance(a:string,b:string) {
   return limit===2 && within(0,0,2) ? 2 : 0;
 }
 
+function typoScore(query:string,value:string,base:number) {
+  const edits=typoDistance(query,value);
+  return edits ? base-2*edits+Number(query.length===value.length) : 0;
+}
+
 export function joinedQuery(term:string) {
   const value=term.trim();
   if (!/^[\p{L}\p{M}\p{N}]+(?:[\s._-]+[\p{L}\p{M}\p{N}]+){1,4}$/u.test(value)) return;
@@ -58,8 +63,9 @@ export function artistSearch(term:string) {
     if (value===joined) return 145;
     if (explicit || joined.length<2) return 0;
     if (latin.length>=3 && (joined!==latin || /[а-я]/.test(value)) && transliterate(value)===latin) return 135;
-    const distance=typoDistance(joined,value);
-    if (distance) return distance===1 ? 125 : 120;
+    if (` ${text} `.includes(` ${key} `)) return 130;
+    const nearby=typoScore(joined,value,127);
+    if (nearby) return nearby;
     if (value.startsWith(joined)) return 110;
     if (text.includes(' '+key)) return 95;
     if (joined.length>=3 && value.includes(joined)) return 80;
@@ -179,6 +185,8 @@ function buildSearch(term:string,detectEffects:boolean) {
   const latinWords=latin.split(' ');
   const paddedKey=` ${key} `;
   const prefixes=words.map(word=>` ${word}`);
+  const wholeWords=prefixes.map(prefix=>`${prefix} `);
+  const containsWords=(padded:string)=>wholeWords.every(word=>padded.includes(word));
   const wantsVersion=version.test(key);
   const requested=detectEffects ? processing(key) : {tags:[],rest:''};
   const base=requested.tags.length && requested.rest ? buildSearch(requested.rest,false) : undefined;
@@ -187,9 +195,9 @@ function buildSearch(term:string,detectEffects:boolean) {
 
   const fuzzy=words.length<=8 && joined.length>=5 && joined.length<=64 && words.some(w=>w.length>=4) && !/\d/.test(joined);
   function nearbyWords(row:SearchEntry) {
-    if (!fuzzy) return false;
+    if (!fuzzy) return 0;
     const tokens=row.words??=`${row.title} ${row.artist} ${row.credits}`.trim().split(/ +/).slice(0,40);
-    if (tokens.length<words.length) return false;
+    if (tokens.length<words.length) return 0;
     const used:number[]=[];
     let errors=0;
     for (const word of words) {
@@ -200,10 +208,12 @@ function buildSearch(term:string,detectEffects:boolean) {
         const edits=typoDistance(word,tokens[i]);
         if (edits && edits<best) {at=i;best=edits;}
       }
-      if (at<0 || (errors+=best)>(joined.length>=9 ? 2 : 1)) return false;
+      if (at<0 || (errors+=best)>(joined.length>=9 ? 2 : 1)) return 0;
       used.push(at);
     }
-    return errors>0;
+    if (!errors) return 0;
+    const titleWords=row.title ? row.title.split(' ').length : 0;
+    return (used.every(i=>i<titleWords) ? 102 : 98)-errors;
   }
 
   function looseScore(row:SearchEntry) {
@@ -212,12 +222,14 @@ function buildSearch(term:string,detectEffects:boolean) {
     if (title===joined) return 136;
     if (artist && (artist+title===joined || title+artist===joined) ||
         credits && (credits+title===joined || title+credits===joined)) return 148;
-    const byArtist=typoDistance(joined,artist) || typoDistance(joined,credits);
-    if (byArtist) return 112-byArtist;
-    const byTitle=typoDistance(joined,title);
-    if (byTitle) return 109-byTitle;
-    if (artist && (typoDistance(joined,artist+title) || typoDistance(joined,title+artist)) ||
-        credits && (typoDistance(joined,credits+title) || typoDistance(joined,title+credits))) return 112;
+    const byArtist=Math.max(typoScore(joined,artist,113),typoScore(joined,credits,113));
+    if (byArtist) return byArtist;
+    const byTitle=typoScore(joined,title,110);
+    if (byTitle) return byTitle;
+    const pair=Math.max(
+      artist ? typoScore(joined,artist+title,114) || typoScore(joined,title+artist,114) : 0,
+      credits ? typoScore(joined,credits+title,114) || typoScore(joined,title+credits,114) : 0);
+    if (pair) return pair;
     if (joined.length>=4 && (artist.includes(joined) || credits.includes(joined) || title.includes(joined))) return 80;
     return 0;
   }
@@ -240,9 +252,11 @@ function buildSearch(term:string,detectEffects:boolean) {
     const loose=looseScore(cached);
     if (loose>=136) return loose-penalty;
     if (words.length>1 && (pair.startsWith(key) || `${credits} ${title}`.startsWith(key))) return 115-penalty;
-    if (` ${title} `.includes(paddedKey)) return 105-penalty;
+    const paddedTitle=` ${title} `;
+    if (paddedTitle.includes(paddedKey)) return 105-penalty;
+    if (words.length>1 && containsWords(paddedTitle)) return 104-penalty;
     const padded=` ${text} `;
-    if (prefixes.every(prefix=>padded.includes(`${prefix} `))) return 95-penalty;
+    if (containsWords(padded)) return 95-penalty;
     if (prefixes.every(prefix=>padded.includes(prefix))) return 80-penalty;
     if (latin.length>=3 && (latin!==key || /[а-я]/.test(text))) {
       const alias=transliterate(text);
@@ -251,7 +265,8 @@ function buildSearch(term:string,detectEffects:boolean) {
       if (latinWords.every(word=>alias.includes(word))) return Math.max(loose,70)-penalty;
     }
     if (loose) return loose-penalty;
-    if (nearbyWords(cached)) return 98-penalty;
+    const nearby=nearbyWords(cached);
+    if (nearby) return nearby-penalty;
     if (title.length>=3 && paddedKey.includes(` ${title} `)) return 40;
     return 0;
   }
@@ -263,6 +278,7 @@ function buildSearch(term:string,detectEffects:boolean) {
     }
     const literal=textScore(row);
     if (!requested.tags.length || !requestedEffects(entry(row))) return literal;
+    // Match equivalent spellings (e.g. speedup / sped up / ускоренная).
     return Math.max(literal,base ? base.score(row) : 105);
   }
 
@@ -285,17 +301,18 @@ function buildSearch(term:string,detectEffects:boolean) {
     if (!key) return rows.slice();
     return rows.map(row=>{
       const match=score(row);
+      const cached=entry(row);
+      const literal=match>=120 || match>0 && containsWords(` ${cached.title} ${cached.artist} ${cached.credits} `);
       let group=priority(row,match);
       let quality=0;
       if (originals && group===2 && !wantsVersion && !requested.tags.length) {
-        const cached=entry(row);
         if (cached.version && cached.title!==key && match!==150) group=1;
         const handle=row.handle || row.url?.match(/^https:\/\/soundcloud\.com\/([\w-]+)\//)?.[1];
         if (!original(row) && !repost.test(key)) quality=-1;
         else if (match!==145 && match!==143 && (row.isrc || handle && (matchesArtist(handle) || compact(searchText(handle))===cached.shortArtist))) quality=1;
       }
-      return {row,match,group,quality};
-    }).sort((a,b)=>b.group-a.group || b.match-a.match || b.quality-a.quality).map(item=>item.row);
+      return {row,match,group,literal,quality};
+    }).sort((a,b)=>b.group-a.group || Number(b.literal)-Number(a.literal) || b.match-a.match || b.quality-a.quality).map(item=>item.row);
   }
 
   function inLibrary(row:Candidate, extra=''):boolean {

@@ -33,7 +33,7 @@ pub(super) fn cover(v: &Value) -> Option<String> {
         "https://avatars.yandex.net/get-music-content/{path}/400x400"
     ))
 }
-fn track(v: &Value, album: Option<&Value>) -> Option<Record> {
+pub(super) fn track(v: &Value, album: Option<&Value>) -> Option<Record> {
     let id = number(&v["id"])?;
     let album = album.or_else(|| v["albums"].as_array()?.first());
     let page = match album.and_then(|a| number(&a["id"])) {

@@ -1,3 +1,17 @@
+//! # Example
+//!
+//! ```no_run
+//! use yandex_music_dl::YandexMusic;
+//!
+//! # async fn run() -> Result<(), yandex_music_dl::Error> {
+//! let ym = YandexMusic::with_token("OAUTH_TOKEN");
+//! let track = ym.track("100878385").await?;
+//! let audio = ym.download(&track, std::path::Path::new("out")).await?;
+//! println!("saved: {}", audio.path.display());
+//! # Ok(())
+//! # }
+//! ```
+
 pub mod client;
 pub mod error;
 pub mod model;
@@ -50,11 +64,7 @@ pub fn sanitize_filename(name: &str) -> String {
     out.trim_end_matches([' ', '.']).to_string()
 }
 
-pub async fn download_url(
-    ym: &YandexMusic,
-    url: &str,
-    out_dir: &Path,
-) -> Result<Vec<Downloaded>> {
+pub async fn download_url(ym: &YandexMusic, url: &str, out_dir: &Path) -> Result<Vec<Downloaded>> {
     let resource = ym.resolve(url).await?;
     let dir = out_dir.to_path_buf();
     tokio::fs::create_dir_all(&dir).await?;
@@ -118,13 +128,22 @@ mod tests {
     #[test]
     fn extract_token_from_redirect_url() {
         let url = "https://music.yandex.ru/#access_token=AgAAAAAtest_token_123&token_type=bearer&expires_in=31536000";
-        assert_eq!(extract_oauth_token(url).as_deref(), Some("AgAAAAAtest_token_123"));
+        assert_eq!(
+            extract_oauth_token(url).as_deref(),
+            Some("AgAAAAAtest_token_123")
+        );
     }
 
     #[test]
     fn extract_token_from_bare() {
-        assert_eq!(extract_oauth_token("AgAAAAAtest_token_123").as_deref(), Some("AgAAAAAtest_token_123"));
-        assert_eq!(extract_oauth_token("  AgAAAAAtest_token_123  ").as_deref(), Some("AgAAAAAtest_token_123"));
+        assert_eq!(
+            extract_oauth_token("AgAAAAAtest_token_123").as_deref(),
+            Some("AgAAAAAtest_token_123")
+        );
+        assert_eq!(
+            extract_oauth_token("  AgAAAAAtest_token_123  ").as_deref(),
+            Some("AgAAAAAtest_token_123")
+        );
     }
 
     #[test]

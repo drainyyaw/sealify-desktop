@@ -34,8 +34,13 @@ namespace Sealify
         private string directory;
 
         [STAThread]
-        public static void Main()
+        public static void Main(string[] args)
         {
+            if (args.Length > 0 && args[0] == "--update")
+            {
+                Environment.ExitCode = Package.Update(args);
+                return;
+            }
             bool first;
             using (var mutex = new Mutex(true, @"Local\app.sealify.desktop.setup", out first))
             {
@@ -61,7 +66,6 @@ namespace Sealify
             {
                 Browse.Visibility = Visibility.Collapsed;
                 Desktop.IsChecked = Package.HasShortcut();
-                BuiltinPlaylists.IsChecked = Package.LoadBuiltinPlaylists();
                 LyricsSync.IsChecked = Package.IncludeLyrics();
             }
             LyricsSync.Checked += UpdateSize;
@@ -308,13 +312,12 @@ namespace Sealify
             }
 
             bool desktop = Desktop.IsChecked == true;
-            bool playlists = BuiltinPlaylists.IsChecked == true;
             bool lyrics = LyricsSync.IsChecked == true;
             ShowStatus(Step.Installing, "Установка Sealify", "Проверяем папку установки…", null);
             var status = new Progress<Package.Stage>(ShowStage);
             try
             {
-                string message = await Task.Run(() => Package.Install(directory, desktop, playlists, lyrics, status));
+                string message = await Task.Run(() => Package.Install(directory, desktop, lyrics, status));
                 jokeTimer.Stop();
                 FillTo(100, 220);
                 if (Motion) await Task.Delay(300);

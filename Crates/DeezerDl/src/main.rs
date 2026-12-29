@@ -82,7 +82,12 @@ async fn main() {
                 dz.download(&track, &out).await
             };
             match result {
-                Ok(d) => println!("  -> {} ({} bytes, {})", d.path.display(), d.bytes, d.container),
+                Ok(d) => println!(
+                    "  -> {} ({} bytes, {})",
+                    d.path.display(),
+                    d.bytes,
+                    d.container
+                ),
                 Err(e) => {
                     eprintln!("  download failed: {e}");
                     std::process::exit(1);
@@ -96,7 +101,12 @@ async fn main() {
                 match dz.download(track, &out).await {
                     Ok(d) => {
                         ok += 1;
-                        println!("  {} -> {} ({} bytes)", track.title, d.path.display(), d.bytes);
+                        println!(
+                            "  {} -> {} ({} bytes)",
+                            track.title,
+                            d.path.display(),
+                            d.bytes
+                        );
                     }
                     Err(e) => eprintln!("  {}: {e}", track.title),
                 }

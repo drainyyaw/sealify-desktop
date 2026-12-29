@@ -20,6 +20,8 @@ enum Case {
 
 fn swatch(hwnd: HWND, r: i32) -> Result<usize, String> {
     let mut rect = RECT::default();
+    // SAFETY: these windows belong to the test UI thread. The background is
+    // destroyed when the test thread exits. It never accepts keyboard focus.
     unsafe {
         if GetWindowRect(hwnd, &mut rect) == 0 {
             return Err("No window bounds".into());
@@ -87,6 +89,8 @@ fn corners(hwnd: HWND, r: i32, transparency: u8, blur: u8, case: Case) -> Result
     };
     let mut rect = RECT::default();
     let mut result;
+    // SAFETY: copy only the test swatches to a temporary compatible bitmap.
+    // Restore all selected objects and release the screen DC before returning.
     unsafe {
         DwmFlush();
         GetWindowRect(hwnd, &mut rect);
@@ -290,6 +294,8 @@ fn desktop_frame_pixels() {
                     )
                     .await?;
                     until(&window,"!one(':popover-open') && getComputedStyle(one('.appearance')).visibility==='visible'").await?;
+                    // Exercise non-client repaint requests without stealing focus.
+                    // SAFETY: synchronous messages to this test's live HWND only.
                     unsafe {
                         let hwnd = window.hwnd().map_err(|e| e.to_string())?.0;
                         SendMessageW(hwnd, WM_NCACTIVATE, 1, 0);
@@ -322,6 +328,8 @@ fn desktop_frame_pixels() {
             "document.documentElement.dataset.tone==='dark' && one('.saveState svg')",
         )
         .await?;
+        // SAFETY: bg is the test swatch created above. It stays alive on
+        // the UI thread for this run, and its DC is released synchronously.
         unsafe {
             let bg = bg as HWND;
             let mut bounds = RECT::default();

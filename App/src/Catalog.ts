@@ -156,7 +156,10 @@ export function matchRecording(wanted: Recording, candidates: CloudTrack[]) {
 export function uniqueTracks(tracks: CloudTrack[]) {
   const seen = new Set<string>();
   const identities = new Map<string, CloudTrack[]>();
-  return tracks.filter(track => {
+  const counters=new Map<string,number>();
+  const distinct=tracks.filter(track => {
+    // A widget may supply a play count for an earlier RSS entry with the same URL.
+    if(track.plays!=null && !track.catalog)counters.set(track.url,track.plays);
     if (seen.has(track.url)) return false;
     seen.add(track.url);
     if (!track.durationMs || reference(track)) return true;
@@ -168,4 +171,9 @@ export function uniqueTracks(tracks: CloudTrack[]) {
     identities.set(key, other);
     return true;
   });
+  if(counters.size)distinct.forEach((t,i)=>{
+    const plays=counters.get(t.url);
+    if(plays!=null && t.plays==null)distinct[i]={...t,plays};
+  });
+  return distinct;
 }

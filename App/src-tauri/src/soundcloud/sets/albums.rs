@@ -101,6 +101,67 @@ fn parse(props: &Value, handle: &str) -> Option<Discography> {
     Some(result)
 }
 
+#[derive(Serialize)]
+pub struct TopTrack {
+    position: usize,
+    #[serde(flatten)]
+    track: super::PublicTrack,
+}
+
+fn popular(props: &Value, handle: &str) -> Option<Vec<TopTrack>> {
+    let owner = props["userUrn"].as_str()?;
+    let entities = &props["initialStoreState"]["entities"];
+    let user = &entities["users"][owner]["data"];
+    let collection = &entities["topTracksCollections"][owner]["data"];
+    if user["permalink"] != handle
+        || owner != format!("soundcloud:users:{}", user["id"].as_u64()?)
+        || collection["id"] != owner
+    {
+        return None;
+    }
+    Some(
+        collection["collection"]
+            .as_array()?
+            .iter()
+            .take(100)
+            .enumerate()
+            .filter_map(|(index, entry)| {
+                let urn = entry.as_str()?;
+                if entities["tracks"][urn]["data"]["user"] != owner {
+                    return None;
+                }
+                let id = urn.strip_prefix("soundcloud:tracks:")?.parse().ok()?;
+                let track = super::public_track(entities, id)?;
+                Some(TopTrack {
+                    position: index + 1,
+                    track,
+                })
+            })
+            .collect(),
+    )
+}
+
+#[tauri::command]
+pub async fn soundcloud_top(
+    client: State<'_, SearchClient>,
+    handle: String,
+) -> Result<Vec<TopTrack>, String> {
+    if !valid_handle(&handle) {
+        return Err(ERROR.into());
+    }
+    let url = Url::parse(&format!("https://m.soundcloud.com/{handle}/popular-tracks"))
+        .map_err(|_| ERROR)?;
+    let html = tokio::time::timeout(
+        Duration::from_secs(12),
+        client.document(url, 4 * MAX_PAGE_SIZE),
+    )
+    .await
+    .map_err(|_| ERROR)??;
+    page_props(&html)
+        .and_then(|props| popular(&props, &handle))
+        .ok_or_else(|| ERROR.into())
+}
+
 async fn fetch(client: &SearchClient, handle: &str) -> Result<Discography, String> {
     if !valid_handle(handle) {
         return Err(ERROR.into());

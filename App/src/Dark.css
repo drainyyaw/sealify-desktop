@@ -18,8 +18,8 @@
 :root[data-tone=dark] .brand img{border-radius:24%;box-shadow:0 0 0 1px #fff2}
 :root[data-tone=dark] .caption button{color:var(--muted)}
 :root[data-tone=dark] .caption button:not(.close):hover{background:var(--tint);color:var(--text)}
-:root[data-tone=dark] .search{background:var(--card);border-color:var(--rule)}
-:root[data-tone=dark] .search:is(:hover,.active){background:#303030}
+:root[data-tone=dark] .searchSurface{background:var(--card);border-color:var(--rule)}
+:root[data-tone=dark] .searchSurface:is(:hover,.active){background:#303030}
 :root[data-tone=dark] kbd{background:#151515;color:var(--muted)}
 :root[data-tone=dark] input::placeholder{color:#999}
 :root[data-tone=dark] input::selection{color:white;background:#93452e}
@@ -40,24 +40,23 @@
 :root[data-tone=dark] .settingsTabs [role=tab][aria-selected=true],
 :root[data-tone=dark] .editions .edition[aria-selected=true]{background:var(--accent-soft);color:var(--accent-ink);box-shadow:inset 0 0 0 1px var(--accent-soft);border-color:transparent}
 
-:root[data-tone=dark] :is(.hero,.artistHero,.recording,.mixHero){background:var(--card);color:var(--text);box-shadow:0 0 0 1px var(--rule)}
+:root[data-tone=dark] :is(.hero,.artistHero,.recording){background:var(--card);color:var(--text);box-shadow:0 0 0 1px var(--rule)}
 :root[data-tone=dark] #app{--cover-surface:linear-gradient(110deg,#0004,#0001 65%,#ffffff06)}
 :root[data-tone=dark] #app:has(> .coverBackground.active) .settingsPanel .glassPanel:not([popover]){--accent-ink:var(--custom-ink,#ffa888);--muted:#d0ccc9}
 :root[data-tone=dark] #app:has(> .coverBackground.active) .equalizer .plot{background-color:#0003}
-:root[data-tone=dark] #app:has(> .coverBackground.active) :is(.albumHero,.recording,.mixHero,footer){--muted:#d0ccc9}
+:root[data-tone=dark] #app:has(> .coverBackground.active) :is(.albumHero,.recording,footer){--muted:#d0ccc9}
 :root[data-tone=dark] #app:has(> .coverBackground.active) footer{--wave-rest:#ffffff69;--track-rest:#ffffff45}
 :root[data-tone=dark] #app:has(> .coverBackground.active) .hero .icon{background:#ffffff12}
 :root[data-tone=dark] #app:has(> .coverBackground.active) .hero .icon:hover{background:#ffffff20}
 :root[data-tone=dark] .artistBanner .backdrop.ready{opacity:.58}
 :root[data-tone=dark] .artistBanner .avatar::before{opacity:.78}
-:root[data-tone=dark] .mixHero .wash{opacity:.2}
 :root[data-tone=dark] .grooves,:root[data-tone=dark] .recording::before{opacity:.55}
 :root[data-tone=dark] .hero .lyric{color:var(--text);max-width:45%}
 :root[data-tone=dark] .hero .eyebrow{max-width:45%;letter-spacing:.075em}
 :root[data-tone=dark] .hero .eyebrow>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 :root[data-tone=dark] :is(.hero,.albumHero,.recording) .eyebrow{color:var(--accent-ink)}
 :root[data-tone=dark] :is(.albumHero .heroCopy,.quickFilter input,.empty h2){color:var(--text)}
-:root[data-tone=dark] :is(.albumHero .heroCopy p,.recording .artistName,.mixHero p,.creditRow,.importPanel small,.importPanel .note,.publication .info p){color:var(--muted)}
+:root[data-tone=dark] :is(.albumHero .heroCopy p,.recording .artistName,.creditRow,.importPanel small,.importPanel .note,.publication .info p){color:var(--muted)}
 :root[data-tone=dark] .profileTabs button:is(:hover,[aria-pressed=true]){color:var(--text)}
 :root[data-tone=dark] .library .filter[aria-pressed=true]{color:var(--success);background:#83dabb12}
 :root[data-tone=dark] .choices button{--ink:var(--accent-ink);background:var(--card);border-color:var(--rule);box-shadow:var(--panel-shadow)}

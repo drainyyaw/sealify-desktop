@@ -22,6 +22,10 @@
   import { TrackSearch } from './TrackSearch.svelte';
   import { songSearch } from './SearchText';
   import TrackTitle from './TrackTitle.svelte';
+  import TrackSort from './TrackSort.svelte';
+  import { orderedTracks,type TrackOrder } from './TrackFilters';
+  import PopularityBar from './PopularityBar.svelte';
+  import PopularityBadge from './PopularityBadge.svelte';
   import { artistLabel } from './UploadCredit';
   import type { Session, PlaybackList } from './Session.svelte';
   import type { CloudTrack } from './SoundCloud';
@@ -33,6 +37,8 @@
   let b=$state.raw(untrack(()=>initial.b));
   let picker=$state<'a'|'b'|undefined>();
   let filter=$state('');
+  let order=$state<TrackOrder>();
+  let choicesList=$state<HTMLDivElement>()!;
   const search=new TrackSearch(()=>player.savedSources());
   $effect(()=>{search.yandexAccess=player.yandex.musicAccess;});
   search.source=untrack(()=>player.searchSource);
@@ -67,7 +73,7 @@
   let generation=0;
   const available=$derived(a && b && a.id!==b.id && !!player.flowSource(a) && !!player.flowSource(b));
   const plan=$derived(a && b && available ? planFlow(a,b,draft,flow.options,clips?.left,clips?.right) : undefined);
-  const choices=$derived.by(()=>{
+  const candidates=$derived.by(()=>{
     if (!picker) return [];
     const other=picker==='a' ? b : a;
     const all=new Map<string,TrackInfo>();
@@ -82,8 +88,9 @@
       }
     }
     const rows=[...all.values()];
-    return filter.trim() ? query.rank(rows) : rows;
+    return !order && filter.trim() ? query.rank(rows) : rows;
   });
+  const choices=$derived(orderedTracks(candidates,order,player));
 
   function choose(left?:TrackInfo,right?:TrackInfo) {
     search.reset();
@@ -210,6 +217,8 @@
     }
     serial=serial.then(async()=>{
       if (key!==generation) return;
+      await flow.prepareBeat(req.plan);
+      if (key!==generation) return;
       if (resume===undefined) resume=await player.pauseForPreview();
       if (player.busy || player.playing) throw new Error('Дождитесь загрузки трека.');
       await play();
@@ -308,12 +317,15 @@
       <div class="picker">
         <form onsubmit={e=>{e.preventDefault();if (filter.trim()) search.run(filter,true);}}>
           <input type="text" maxlength="200" placeholder="Поиск по очереди и медиатеке" aria-label="Найти трек для перехода" bind:value={filter} oninput={()=>{if (search.term) search.reset();}} />
+          <TrackSort bind:order ready={player.counts.ready} changed={()=>choicesList.scrollTop=0} />
           <button type="submit" class="minor" disabled={!filter.trim() || search.loading}>{search.loading ? 'Ищем…' : 'Искать онлайн'}</button>
         </form>
-        <div class="list">
-          {#each choices as item (item.id)}
+        <PopularityBar bind:order view={choices.popularity} changed={()=>choicesList.scrollTop=0} />
+        <div class="list" bind:this={choicesList}>
+          {#each choices.items as item (item.id)}
             <button class="choice" onclick={()=>picker==='a' ? choose(item,b) : choose(a,item)}>
               {@render cover(item)}<span class="text"><TrackTitle {item} /><small>{artistLabel(item.artist,item.cloud)}</small></span>
+              {#if choices.popularity}<PopularityBadge row={choices.popularity.byId.get(item.id)} selected={order?.source} />{/if}
               <small>{!player.flowSource(item) ? 'Виджет' : item.durationMs ? formatTime(item.durationMs) : ''}</small>
             </button>
           {:else}<p>{search.loading ? 'Ищем доступные записи…' : search.error || (search.term ? 'Ничего не найдено.' : 'Выберите другой запрос или нажмите «Искать онлайн».')}</p>{/each}
@@ -338,8 +350,8 @@
         <FlowControls value={draft} {change} {times} />
         <div class="summaryLine">
           {#if loading}<span>Обновляем фрагменты…</span>
-          {:else if preview && separating}<span role="status">Разделяем вокал и инструментал на компьютере…</span>
-          {:else if plan}<span>{effects[plan.transition.effect]} · {seconds(spanMs(plan.transition))} <b>{stamp(plan.start)} → {stamp(plan.cue)}</b>{#if shortened} · По длине треков: {seconds(plan.transition.durationMs)} и {seconds(incomingMs(plan.transition))}{/if}</span>
+          {:else if preview && separating}<span role="status">Разделяем вокал и инструментал на компьютере · MDX-Net…</span>
+          {:else if plan}<span>{effects[plan.transition.effect]}{plan.transition.preservePitch?' · с сохранением тональности':''} · {seconds(spanMs(plan.transition))} <b>{stamp(plan.start)} → {stamp(plan.cue)}</b>{#if shortened} · По длине треков: {seconds(plan.transition.durationMs)} и {seconds(incomingMs(plan.transition))}{/if}</span>
           {:else}<span>Проверьте длительность и точки перехода.</span>{/if}
           <button onclick={reset}><RotateCcw />Как в настройках</button>
         </div>
@@ -405,7 +417,7 @@
   .thumbnail img{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit}
   .thumbnail :global(img[hidden]){display:none}
   .choice .thumbnail{width:2.55rem}
-  .picker form{display:flex;align-items:center;gap:1.2em;margin-bottom:.6em}
+  .picker form{display:flex;align-items:center;flex-wrap:wrap;gap:.65em;margin-bottom:.6em}
   .picker input{flex:1;background:var(--tint);padding:.85em 1.1em;border-radius:12px}
   .picker input:focus-visible{box-shadow:inset 0 0 0 1px var(--accent)}
   .picker form button{color:var(--accent-ink)}

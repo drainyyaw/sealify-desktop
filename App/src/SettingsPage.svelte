@@ -34,6 +34,7 @@
     player:Session;preferences:Preferences;tab:SettingsTab;select:(tab:SettingsTab)=>void;
     openProfile:(id:ProfileService)=>void;openSource:(id:Service)=>void;
   }=$props();
+  const saveError=$derived(preferences.error || (tab==='recommendations' && player.discoverySettings.error));
   let more:HTMLDialogElement;
   function changeTab(event:KeyboardEvent,index:number) {
     if(event.altKey || event.ctrlKey || event.metaKey)return;
@@ -47,17 +48,7 @@
   }
 </script>
 
-<section class="settingsPage" aria-labelledby="settings-heading">
-  <div class="heading">
-    <h1 id="settings-heading">Настройки</h1>
-    <span class="saveState" role="status">
-      {#if preferences.error}{preferences.error}
-      {:else if tab==='recommendations' && player.discoverySettings.error}{player.discoverySettings.error}
-      {:else if !preferences.ready}Загрузка…
-      {:else if preferences.saving || player.savingRecentLimit}Сохранение…
-      {:else}<Check /> Сохраняется автоматически{/if}
-    </span>
-  </div>
+<section class="settingsPage" aria-label="Настройки">
   <div class="tabBar">
     <div class="settingsTabs" role="tablist" aria-label="Разделы настроек">
       {#each tabs as item,i (item.id)}
@@ -68,6 +59,12 @@
       {/each}
     </div>
     <button class="icon" title="Дополнительно: история, перемешивание, рекомендации и источники" aria-label="Дополнительные настройки" aria-haspopup="dialog" onclick={()=>more.showModal()}><Ellipsis /></button>
+  </div>
+  <div class={['saveState',{failed:!!saveError}]} role="status">
+    {#if saveError}{saveError}
+    {:else if !preferences.ready}Загрузка…
+    {:else if preferences.saving || player.savingRecentLimit}Сохранение…
+    {:else}<Check aria-hidden="true" /> Сохраняется автоматически{/if}
   </div>
   {#key tab}
     <div class="settingsPanel" id="settings-content" role="tabpanel" aria-labelledby="settings-{tab}" tabindex="0">
@@ -89,13 +86,10 @@
 
 <style>
   .settingsPage{max-width:1450px;margin:auto;--gap:clamp(12px,1.8vh,22px);--pad:clamp(16px,2vw,30px);--ink:var(--text,#382d28);color:var(--ink);letter-spacing:-.014em}
-  .heading,.saveState,.tabBar,.settingsTabs{display:flex;align-items:center}
-  .heading,.tabBar{justify-content:space-between;gap:.6rem;margin-bottom:var(--gap)}
-  .heading{margin-top:.22rem}
-  h1{font-size:clamp(2rem,3.2vw,3.3rem);letter-spacing:-.06em;font-weight:790;line-height:1.15}
-  .saveState{color:var(--muted);font-size:.86rem;gap:.45rem;text-align:right;max-width:60%}
-  .saveState :global(svg){width:1rem;color:var(--accent-ink)}
-  .tabBar{position:sticky;top:0;z-index:2;isolation:isolate;container-type:scroll-state}
+  .saveState:not(.failed){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .saveState.failed{margin-bottom:var(--gap);color:var(--accent-ink);font-size:.9rem;overflow-wrap:anywhere}
+  .tabBar,.settingsTabs{display:flex;align-items:center}
+  .tabBar{justify-content:space-between;gap:.6rem;margin-bottom:var(--gap);position:sticky;top:0;z-index:2;isolation:isolate;container-type:scroll-state}
   .tabBar::before{content:'';position:absolute;inset:-3px;background:var(--floating-surface,var(--card));box-shadow:var(--panel-shadow);border-radius:var(--round);z-index:-1}
   @container scroll-state(stuck: none){.tabBar::before{content:none}}
   .settingsTabs{gap:.35rem;flex-wrap:wrap}
@@ -122,6 +116,6 @@
   .settingsPage :global(option){background:var(--card);color:var(--ink)}
   @media(max-width:920px){.settingsTabs button{padding-inline:.68rem;font-size:.9rem}.settingsPage{--pad:1.05rem}}
   @media(max-width:760px){.settingsTabs{gap:0}.settingsTabs button{padding-inline:.58rem}.settingsTabs button :global(svg){display:none}}
-  @media(max-height:700px){.settingsPage{--gap:.7rem}.settingsTabs button{min-height:2.4rem}.heading{margin-top:0}h1{font-size:2rem}.settingsPage :global(.prefRow){min-height:3rem}}
+  @media(max-height:700px){.settingsPage{--gap:.7rem}.settingsTabs button{min-height:2.4rem}.settingsPage :global(.prefRow){min-height:3rem}}
   @media(forced-colors:active){.settingsPage :global(:is([aria-selected=true],[aria-pressed=true])){outline:2px solid Highlight;outline-offset:-2px}}
 </style>

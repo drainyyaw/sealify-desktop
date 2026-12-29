@@ -40,7 +40,6 @@ fn load(path: &Path) -> Result<Rows, &'static str> {
     match path.symlink_metadata() {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Rows::new()),
         Ok(m) if m.is_file() && m.file_attributes() & 0x400 == 0 && m.len() <= MAX_BYTES as u64 => {
-            ()
         }
         _ => return Err(READ),
     }

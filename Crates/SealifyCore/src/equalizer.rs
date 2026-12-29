@@ -49,10 +49,10 @@ impl Control {
 
     pub fn process<S: Source>(&self, source: S) -> impl Source + use<S> {
         let word = self.0.load(Ordering::Relaxed);
-        let rate = source.sample_rate();
+        let rate = source.sample_rate().get();
         let params = Parameters::new(word, rate);
         Filtered {
-            states: vec![[Delay::default(); 10]; usize::from(source.channels())],
+            states: vec![[Delay::default(); 10]; usize::from(source.channels().get())],
             source,
             control: self.0.clone(),
             word,
@@ -147,8 +147,8 @@ impl<S: Source> Filtered<S> {
             let word = self.control.load(Ordering::Relaxed);
             if self.word != word {
                 self.word = word;
-                self.target = Parameters::new(word, self.source.sample_rate());
-                self.ramp = (self.source.sample_rate() / 50).max(1);
+                self.target = Parameters::new(word, self.source.sample_rate().get());
+                self.ramp = (self.source.sample_rate().get() / 50).max(1);
             }
         }
         self.until_check -= 1;
@@ -198,10 +198,10 @@ impl<S: Source> Source for Filtered<S> {
     fn current_span_len(&self) -> Option<usize> {
         self.source.current_span_len()
     }
-    fn channels(&self) -> u16 {
+    fn channels(&self) -> rodio::ChannelCount {
         self.source.channels()
     }
-    fn sample_rate(&self) -> u32 {
+    fn sample_rate(&self) -> rodio::SampleRate {
         self.source.sample_rate()
     }
     fn total_duration(&self) -> Option<Duration> {
@@ -212,7 +212,7 @@ impl<S: Source> Source for Filtered<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rodio::buffer::SamplesBuffer;
+    use rodio::{buffer::SamplesBuffer, nz};
 
     #[test]
     fn minimum_levels_are_distinct_from_bypass() {
@@ -270,10 +270,10 @@ mod tests {
     #[test]
     fn live_preamp_ramps_both_channels_then_returns_to_exact_bypass() {
         let control = Control::default();
-        let source = SamplesBuffer::new(2, 48000, vec![0.25; 6000]);
+        let source = SamplesBuffer::new(nz!(2), nz!(48000), vec![0.25; 6000]);
         let mut stream = control.process(source);
-        assert_eq!(stream.channels(), 2);
-        assert_eq!(stream.sample_rate(), 48000);
+        assert_eq!(stream.channels().get(), 2);
+        assert_eq!(stream.sample_rate().get(), 48000);
         let mut eq = Equalizer {
             enabled: true,
             preamp: -6,
@@ -317,7 +317,7 @@ mod tests {
                     .flat_map(|i| [0.1 * (TAU * hz * f64::from(i) / 48000.0).sin() as f32, 0.0])
                     .collect();
                 let output: Vec<_> = control
-                    .process(SamplesBuffer::new(2, 48000, data))
+                    .process(SamplesBuffer::new(nz!(2), nz!(48000), data))
                     .skip(4800)
                     .collect();
                 assert!(output.iter().skip(1).step_by(2).all(|&x| x == 0.0));
@@ -344,13 +344,13 @@ mod tests {
         let data = vec![0.5; 1000];
         assert!(
             control
-                .process(SamplesBuffer::new(1, 22050, data.clone()))
+                .process(SamplesBuffer::new(nz!(1), nz!(22050), data.clone()))
                 .eq(data)
         );
         eq.bands = [12.0; 10];
         eq.preamp = 6;
         control.set(eq);
-        let output = control.process(SamplesBuffer::new(1, 44100, vec![1.0; 5000]));
+        let output = control.process(SamplesBuffer::new(nz!(1), nz!(44100), vec![1.0; 5000]));
         assert!(output.into_iter().all(|v| v.abs() <= 2.0));
     }
 }

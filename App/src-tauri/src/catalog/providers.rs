@@ -23,6 +23,12 @@ fn yes(v: &Value) -> bool {
     v.as_bool() == Some(true) || v.as_u64() == Some(1) || matches!(v.as_str(), Some("1" | "true"))
 }
 
+pub(super) fn count(v: &Value) -> Option<u64> {
+    v.as_u64()
+        .or_else(|| v.as_str()?.trim().parse().ok())
+        .filter(|n| *n <= 9_007_199_254_740_991)
+}
+
 fn millis(v: &Value) -> Option<u64> {
     let sec = v.as_f64().or_else(|| {
         text(v)?
@@ -53,6 +59,8 @@ impl Record {
             title: title.trim().chars().take(500).collect(),
             artist: artist.trim().chars().take(200).collect(),
             duration_ms: None,
+            plays: None,
+            popularity: None,
             album_title: None,
             album_position: None,
             isrc: None,
@@ -100,6 +108,7 @@ pub(super) fn hearthis(v: &Value) -> Option<Record> {
     });
     row.source(stream, download);
     row.duration_ms = millis(&v["duration"]);
+    row.plays = count(&v["playback_count"]);
     row.cover(&v["artwork_url"]);
     if let Some(cover) = row.artwork.as_mut()
         && let Some(pos) = cover.find('?')
@@ -266,6 +275,7 @@ pub(super) fn audius(v: &Value) -> Option<Record> {
         text(&v["user"]["name"])?,
     )?;
     row.duration_ms = millis(&v["duration"]);
+    row.plays = count(&v["play_count"]);
     let mut stream = endpoint(
         &format!("https://api.audius.co/v1/tracks/{id}/stream"),
         &[("app_name", "Sealify")],

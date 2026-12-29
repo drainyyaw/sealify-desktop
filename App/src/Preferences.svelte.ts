@@ -3,11 +3,12 @@ import type { Discovery } from './Affinity';
 import { discordSettings, type DiscordSettings, type DiscordUpdate } from './Discord';
 import type catalog from './Logos.json';
 import { defaultNotice, type NoticeOptions } from './Notice';
-import { coverAccent, defaultAccent, validAccent, type CoverAccent, type Shade } from './Accent';
+import { coverAccent, coverAccentModes, defaultAccent, defaultMaterial, validAccent, type MaterialSettings, type ThemeMode } from './Accent';
+import { coverTheme, type CoverColors } from './CoverColors';
 import { catalogPage, defaultSearch, defaultSource, type DefaultSource, type SearchSource } from './Catalog';
 
 export const frequencies = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
-export type Glass = { enabled:boolean; tone:'milk'|'dark'; coverBackground:boolean; coverAccent?:CoverAccent; transparency:number; blur:number; shine:number; radius:number };
+export type Glass = { enabled:boolean; tone:'milk'|'dark'; coverBackground:boolean; coverAccent?:ThemeMode; material?:MaterialSettings; transparency:number; blur:number; shine:number; radius:number };
 export const defaultGlass:Glass = {enabled:true, tone:'milk', coverBackground:false, transparency:3, blur:0, shine:34, radius:28};
 export const defaultAnimationSpeed=100;
 export const defaultSleeveIntensity=100;
@@ -32,10 +33,22 @@ export class Preferences {
   uiScale=$derived(this.value.uiScale ?? 100);
   accent=$derived(validAccent(this.value.accent)?this.value.accent.toLowerCase():defaultAccent);
   previewAccent=$state<string>();
-  coverColors=$state.raw<{id:string;shades:Shade[]}>();
+  coverColors=$state.raw<CoverColors>();
+  reduced = $state(false);
+  glass=$derived(coverAccentModes.some(([mode])=>mode===this.value.glass.coverAccent)
+    ? this.value.glass : {...this.value.glass,coverAccent:undefined});
+  material=$derived(this.value.glass.material ?? defaultMaterial);
+  materialActive=$derived(this.glass.coverBackground && this.glass.coverAccent==='material' && !this.reduced);
+  palette=$derived(this.materialActive && this.coverColors
+    ? coverTheme(this.coverColors.shades)?.(this.value.glass.tone==='dark',this.material.saturation,this.material.backgroundStrength)
+    : undefined);
+  noticeMaterial=$derived(this.materialActive && this.material.tintNotifications ? this.material : undefined);
   noticeColor(id:string){
     const mode=this.notice.coverAccent;
-    if(mode && this.coverColors?.id===id)return coverAccent(this.coverColors.shades,mode,this.accent);
+    if(!this.noticeMaterial && mode && this.coverColors?.id===id)return coverAccent(this.coverColors.shades,mode,this.accent);
+  }
+  noticePalette(id:string){
+    if(this.noticeMaterial && this.coverColors?.id===id)return this.palette;
   }
   appliedScale=$state(100);
   scaleError=$state('');
@@ -43,7 +56,6 @@ export class Preferences {
   noticePreview=$state(0);
   noticeError=$state('');
   logoError = $state('');
-  reduced = $state(false);
   frameError = $state('');
   ready = $state(false);
   saving = $state(false);
@@ -123,6 +135,10 @@ export class Preferences {
 
   setGlass(update:Partial<Glass>, drag=false) {
     this.change({...this.value,glass:{...this.value.glass,...update}},drag);
+  }
+
+  setMaterial(update:Partial<MaterialSettings>,drag=false){
+    this.setGlass({material:{...this.material,...update}},drag);
   }
 
   setAccent(color:string,drag=false){

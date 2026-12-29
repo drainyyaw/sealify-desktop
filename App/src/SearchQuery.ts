@@ -8,6 +8,8 @@ for (let i=0;i<en.length;i++) {
   keys.set(ru[i],en[i]);
 }
 
+// Keep punctuation keys until after decoding (e.g. , = б, . = ю, ; = ж).
+// Avoid changing a plausible stage name solely because it has few vowels.
 function readability(word:string) {
   const russian=/[а-яё]/.test(word);
   const letters=word.replace(/[^a-zа-яё]/g,'');
@@ -56,12 +58,11 @@ type Spelling={artist?:string;title:string;credits?:string};
 export function nearbyQuery(term:string,rows:readonly Spelling[]) {
   if (term.length>100 || /[@:/\\#?=&]/.test(term)) return;
   const key=searchText(term).replaceAll(' ','');
-  if (key.length<5 || key.length>64) return;
+  if (key.length<8 || key.length>64) return;
   let distance=3;
   const found=new Map<string,string>();
   for (const row of rows) {
-    const artist=row.credits || row.artist;
-    for (const name of artist ? [artist,row.title,`${artist} ${row.title}`,`${row.title} ${artist}`] : [row.title]) {
+    for (const name of [row.artist,row.credits,row.title]) {
       if (!name || name.length>100 || /[@:/\\#?=&]/.test(name)) continue;
       const text=searchText(name);
       const candidate=text.replaceAll(' ','');
@@ -81,11 +82,12 @@ export function artistShortcut(input:string) {
   if (/^(?:говно|ujdyj)$/i.test(input.trim())) return 'nefudrr';
 }
 
-export function searchQuery(input:string,known:readonly Spelling[]=[]) {
+export function searchQuery(input:string,known:readonly Spelling[]=[],mode:'catalog'|'local'='local') {
   const handle=artistShortcut(input);
   if (handle) return handle;
   const layout=layoutQuery(input);
   const term=layout && (layout.confident || layout.term==='nefudrr' ||
     known.some(row=>[row.artist,row.title].some(name=>name?.toLowerCase()===layout.term))) ? layout.term : input;
+  if (mode==='catalog' && term===input) return input;
   return nearbyQuery(term,known) ?? term;
 }

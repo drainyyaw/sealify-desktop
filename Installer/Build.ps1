@@ -63,7 +63,7 @@ if ($TestBuild) {
 }
 $kb = [Math]::Ceiling($exe.Length / 1KB)
 & $nsis /V2 /INPUTCHARSET UTF8 /WX "/DPLAYER=$($exe.FullName)" "/DVERSION=$version" "/DKEY=$key" `
-    "/DSIZE_KB=$kb" "/DLYRICS_KB=$($lyrics.KB)" "/DLYRICS_CLEANUP=$work\LyricsCleanup.nsh" "/DOUTPUT=$work\Package.exe" @flags Installer\Package.nsi
+    "/DSIZE_KB=$kb" "/DLYRICS_KB=$($lyrics.KB)" "/DLYRICS_HASH=$($lyrics.Hash)" "/DLYRICS_CLEANUP=$work\LyricsCleanup.nsh" "/DOUTPUT=$work\Package.exe" @flags Installer\Package.nsi
 if ($LASTEXITCODE) { throw 'NSIS failed' }
 @"
 using System.Reflection;
@@ -79,9 +79,12 @@ namespace Sealify {
         internal const double LyricsMB = $($lyrics.KB) / 1024.0;
         internal const int LyricsPathLength = $($lyrics.Longest);
         internal const string LyricsHash = "$($lyrics.Hash)";
+        internal const string PlayerHash = "$((Get-FileHash -LiteralPath $exe.FullName).Hash)";
     }
 }
 "@ | Set-Content -LiteralPath "$work\Version.cs" -Encoding UTF8
+& $msbuild Installer\Setup.csproj /nologo /v:minimal /t:Rebuild "/p:Configuration=$configuration" "/p:OutputPath=$output" /p:UpdateOnly=true
+if ($LASTEXITCODE) { throw 'Update package build failed' }
 & $msbuild Installer\Setup.csproj /nologo /v:minimal /t:Rebuild "/p:Configuration=$configuration" "/p:OutputPath=$output"
 if ($LASTEXITCODE) { throw 'Setup UI build failed' }
 if ($TestBuild) {
@@ -90,3 +93,10 @@ if ($TestBuild) {
     powershell.exe -NoProfile -STA -ExecutionPolicy RemoteSigned -File Installer\Preview.ps1
 }
 if ($LASTEXITCODE) { throw 'Setup preview or tests failed' }
+if (!$TestBuild) {
+    if ([Security.Cryptography.CngKey]::Exists('Sealify.Desktop.Release.v1')) {
+        & "$PSScriptRoot\Release.ps1"
+    } else {
+        Write-Warning 'Unsigned local build. Use Installer\Release.ps1 on the signing machine before publishing.'
+    }
+}

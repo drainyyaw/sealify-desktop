@@ -35,7 +35,7 @@
 }
 
 :root[data-glass=on] :is(.glassTile,.choices button,.publication[data-provider] .summary,
-    .personal .actions,.importPanel .status,.trackPage dl,.transfer,.quickFilter,.available,.discFilters button,.edition){
+    .importPanel .status,.trackPage dl,.transfer,.trackFilters:not(.playlistSearch) .quickFilter,.available,.discFilters button,.edition){
   position:relative;
   background:var(--panel-surface);
   box-shadow:var(--panel-shadow);
@@ -46,7 +46,7 @@
     mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;
     opacity:calc(.72 * var(--glass-reflection));transition:opacity var(--quick);
   }
-  &:is(button:enabled):hover,&.search.active{
+  &:is(button:enabled,.searchSurface):hover,&.search.active{
     background-color:var(--glass-over);
     &::after{opacity:var(--glass-reflection)}
   }
@@ -69,7 +69,6 @@
   & :is(.glassTile,.transfer,.artBox,.trackCover)::after{content:none}
   & :is(.artBox,.glassPanel,.sleeve,.vinyl,.hero){box-shadow:none}
   & :is(.heroBg,.album img,.playlistCard img){animation-play-state:paused;transition:none}
-  & .shelf .album :is(strong,small){text-wrap:wrap}
   & nav i{transition-duration:0s}
 }
 
@@ -102,17 +101,17 @@
 :root[data-glass=on][data-tone=dark]{
   --selection-line:18%;
   & .icon.toggle{background-image:var(--control-glint);box-shadow:0 0 0 4px #0002,0 0 0 5px #ffffff0b}
-  & .solid{
+  & .solid:not(:where(.listControls .solid)){
     background:var(--control-glint),color-mix(in srgb,var(--accent) 20%,transparent);color:var(--custom-ink,#ffb69b);
     box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent-ink) 10%,transparent);
     &:enabled:hover{background:var(--control-glint),color-mix(in srgb,var(--accent) 32%,transparent);color:color-mix(in srgb,var(--accent-ink) 68%,white)}
   }
-  & .search kbd{background:var(--control-glint),#0002;box-shadow:none;border-color:transparent}
+  & .searchSurface kbd{background:var(--control-glint),#0002;box-shadow:none;border-color:transparent}
   & .glassTile.artistCard{--accent-ink:var(--custom-ink,#e49a7e)}
   & .artistCard:hover{transform:none}
 }
 :root[data-glass=on] .edition[aria-selected=true] b{color:inherit}
-:root[data-glass=on] :is(.track:hover,.track.current){border-radius:var(--track-radius,12px)}
+:root[data-glass=on] :is(.track:hover,.track.current:not(:where(.openedPlaylist .track))){border-radius:var(--track-radius,12px)}
 :root[data-glass=on] :is(.artistCard .portrait,.artistCard .sleeve,.artBox,.thumb,.publication .art,.artwork)::after{
   content:'';position:absolute;inset:0;pointer-events:none;border-radius:inherit;
   box-shadow:inset 0 1px 1px #fffd,inset 0 0 0 1px #ffffff47,inset 0 -1px 1px #0005;
@@ -129,4 +128,22 @@
 }
 :root[data-glass=on][data-tone=dark] #app:has(> .coverBackground.active) :is(.glassTile,.publication .summary,.count){
   --muted:#c2bdba;--accent-ink:var(--custom-ink,#f2a487);
+}
+
+:root[data-material]{
+  --window-rgb:var(--material-window);--shade-rgb:var(--material-window);
+  --text:var(--material-text);--muted:var(--material-muted);color:var(--text);
+  & [role=switch][aria-checked=true] i::before{background:var(--on-accent)}
+}
+:root[data-material][data-tone] #app:has(> .coverBackground.active) :is(.glassTile,.count,.settingsPanel .glassPanel:not([popover]),footer,.recording,.albumHero){--muted:var(--material-muted)}
+:root[data-material-glass]{--card-rgb:var(--material-card)}
+:root[data-material-glass][data-glass=on][data-tone]{
+  --glass-base:rgb(var(--material-glass) / calc(.38 - .32 * var(--glass-clear)));
+  --glass-over:rgb(var(--material-glass) / calc(.58 - .34 * var(--glass-clear)));
+  --library-surface:var(--glass-glint),rgb(var(--material-card) / calc(.52 - .28 * var(--glass-clear)));
+  & #app{--cover-surface:var(--panel-surface)}
+}
+:root[data-material-glass][data-glass=on][data-tone=dark]{
+  --glass-base:rgb(var(--material-glass) / calc(.21 - .11 * var(--glass-clear)));
+  --glass-over:rgb(var(--material-glass) / calc(.32 - .14 * var(--glass-clear)));
 }

@@ -6,6 +6,7 @@ use super::{
 use dom_query::Document;
 
 pub mod albums;
+pub mod popularity;
 mod spotify;
 pub(crate) mod spotify_window;
 mod vk;
@@ -138,7 +139,11 @@ fn meta(doc: &Document, field: &str) -> Option<String> {
 }
 
 async fn html(client: &SearchClient, url: Url, limit: usize) -> Result<String, String> {
-    let mut response = client.http()?.get(url).send().await.map_err(|_| OFFLINE)?;
+    let response = client.http()?.get(url).send().await.map_err(|_| OFFLINE)?;
+    html_response(response, limit).await
+}
+
+async fn html_response(mut response: reqwest::Response, limit: usize) -> Result<String, String> {
     match response.status() {
         StatusCode::OK => {}
         StatusCode::TOO_MANY_REQUESTS => return Err(LIMITED.into()),

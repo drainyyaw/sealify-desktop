@@ -1,3 +1,4 @@
+"""Build the optional offline aligner next to the Windows player, in a build venv."""
 import hashlib
 from importlib import metadata
 from pathlib import Path
@@ -7,6 +8,7 @@ import sys
 import tarfile
 import urllib.request
 import zipfile
+from mdx import MODELS as MDX_MODELS
 
 root = Path(__file__).resolve().parents[3]
 cache = root/'.tools'
@@ -57,6 +59,21 @@ with tarfile.open(separator, 'r|bz2') as t:
             with t.extractfile(member) as source, (bundle/Path(member.name).name).open('wb') as out:
                 shutil.copyfileobj(source, out)
 shutil.copyfile(Path(__file__).with_name('Spleeter.txt'), licenses/'Spleeter.txt')
+for filename, (expected, *_) in MDX_MODELS.items():
+    weights = cache/filename.replace('.onnx', '.original.onnx')
+    if not weights.exists():
+        url = 'https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/' + filename
+        temp = weights.with_suffix('.part')
+        urllib.request.urlretrieve(url, temp)
+        with temp.open('rb') as data:
+            if hashlib.file_digest(data, 'sha256').hexdigest() != expected:
+                raise ValueError(f'Check the MDX download: {filename}')
+        temp.replace(weights)
+    with weights.open('rb') as data:
+        if hashlib.file_digest(data, 'sha256').hexdigest() != expected:
+            raise ValueError(f'Invalid MDX weights: {weights}')
+    shutil.copyfile(weights, bundle/filename)
+shutil.copyfile(Path(__file__).with_name('MDX.txt'), licenses/'MDX.txt')
 with tarfile.open(archive, 'r|bz2') as t:
     for member in t:
         dest = {name+'/model.int8.onnx':bundle/'model.int8.onnx', name+'/LICENSE':licenses/'GigaAM.txt',

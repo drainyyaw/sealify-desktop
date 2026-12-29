@@ -36,6 +36,10 @@ export function uploadCredit(track:Upload) {
   return {artist:display,title,lead:first,reupload};
 }
 
+export function displayCredit(track:CloudTrack,display?:Pick<CloudTrack,'title'|'artist'>) {
+  return display && (display.title!==track.title || display.artist!==track.artist) ? display : uploadCredit(track) ?? track;
+}
+
 export function performers(track:CloudTrack) {
   return uploadCredit(track)?.artist || track.credits?.trim() || track.artist;
 }

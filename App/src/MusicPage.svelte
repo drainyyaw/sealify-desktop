@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { setContext,type Snippet } from 'svelte';
   import Disc from '@lucide/svelte/icons/disc-3';
   import Loader from '@lucide/svelte/icons/loader-circle';
   import Search from '@lucide/svelte/icons/search';
@@ -7,9 +7,9 @@
   import Download from '@lucide/svelte/icons/download';
   import Shuffle from '@lucide/svelte/icons/shuffle';
   import ExternalLink from '@lucide/svelte/icons/external-link';
-  import { services, viewPage, type MusicPage } from './Catalog';
+  import { services, uniqueTracks, viewPage, type MusicPage } from './Catalog';
   import PlatformLogo from './PlatformLogo.svelte';
-  import type { Session } from './Session.svelte';
+  import type { PlaybackList,Session } from './Session.svelte';
   import type { Preferences } from './Preferences.svelte';
   import { queuePlayer, servicePlayer } from './ServicePlayers';
   import type { TrackSearch } from './TrackSearch.svelte';
@@ -20,12 +20,16 @@
   import { coverImage, trackImage } from './Artwork';
   import TrackWindow from './TrackWindow.svelte';
   import TrackFilters from './TrackFilters.svelte';
-  import { emptyFilters,projectTracks,trackMatcher } from './TrackFilters';
+  import { emptyFilters,trackView } from './TrackFilters';
+  import { popularityContext,type PopularityContext } from './Popularity';
+  import PopularityBadge from './PopularityBadge.svelte';
   import TrackTitle from './TrackTitle.svelte';
-  import { artistLabel } from './UploadCredit';
+  import { artistLabel,displayCredit } from './UploadCredit';
+  import { publicationAlbum } from './AlbumRef';
+  import AlbumPlaylistButton from './AlbumPlaylistButton.svelte';
 
   let {data,results,musicRow,inspect,search,player,preferences}:{data:MusicPage;results:TrackSearch;player:Session;preferences:Preferences;inspect:(item:TrackInfo)=>void;
-    musicRow:Snippet<[CloudTrack,number,Credit?]>;search:(term:string)=>void}=$props();
+    musicRow:Snippet<[CloudTrack,number,PlaybackList?,Credit?]>;search:(term:string)=>void}=$props();
   const available=$derived(data.tracks.filter(row=>results.recording.has(row.url)).length);
   const yandex=$derived(data.provider==='yandex' && player.yandex.musicAccess);
   const widgets=$derived([...results.recording.values()].filter(t=>!player.offline.has(t.url) && !player.canUseYandex(t) && queuePlayer(t)).length);
@@ -36,16 +40,22 @@
   const sleeve=$derived(!data.collection && data.tracks.length===1
     ? trackImage(data.tracks[0].url,cover,'card') : cover && coverImage(cover,'card'));
   const page=$derived(results.term.startsWith('https://') ? results.term : undefined);
+  const album=$derived(publicationAlbum(page,data));
   const official=$derived(servicePlayer(data.widgetPage || page));
   const pinned=$derived(page && preferences.vkPlaylists.includes(page));
   let filters=$state(emptyFilters());
   const multiple=$derived(data.collection || data.tracks.length>1);
-  const match=$derived(multiple ? trackMatcher(filters,player) : undefined);
-  const view=$derived(projectTracks(data.tracks,match ? row=>{
+  const view=$derived(trackView(data.tracks,multiple ? filters : undefined,player,row=>{
     const track=results.recording.get(row.url);
-    return match({id:track?.url ?? row.url,title:row.title,artist:row.artist,album:row.albumTitle,
-      durationMs:row.durationMs,cloud:track,platform:data.provider});
-  } : undefined));
+    const label=track ? displayCredit(track,row) : row;
+    return {id:track?.url ?? row.url,title:label.title,artist:label.artist,album:row.albumTitle,
+      durationMs:row.durationMs,genre:row.genre,bpm:row.bpm,cloud:track,publication:row,platform:data.provider};
+  }));
+  setContext<PopularityContext>(popularityContext,{get view(){return view.popularity;}});
+  const playback=$derived(multiple && filters.order ? {
+    tracks:uniqueTracks(view.items.flatMap(row=>results.recording.get(row.url) ?? [])),
+    source:{kind:'publication' as const,key:page,title:data.title,sorted:true}
+  } : undefined);
 </script>
 
 <section class="publication" data-provider={data.provider} aria-label={services[data.provider]}>
@@ -57,6 +67,7 @@
       <p>{summary}</p>
       {#if page}
         <div class="actions">
+          {#if album}<AlbumPlaylistButton {player} item={album} tracks={data.tracks.map(t=>results.recording.get(t.url)??t)} />{/if}
           {#if playlist.length}
             <button class="minor" onclick={()=>player.startCollection(playlist,{kind:'publication',key:page,title:data.title},true)}><Shuffle />Перемешать</button>
             {#if player.batch?.id===page}
@@ -85,20 +96,21 @@
     <p class="hint" role="status">Не нашли полную версию для воспроизведения в Sealify. Нажмите «Найти запись», чтобы проверить песню отдельно.</p>
   {/if}
   {#if multiple && data.tracks.length}
-    <TrackFilters bind:filters total={data.tracks.length} found={view.items.length} ready={player.counts.ready} />
+    <TrackFilters bind:filters total={data.tracks.length} found={view.items.length} ready={player.counts.ready} popularity={view.popularity} loading={results.loading} />
   {/if}
   <TrackWindow items={view.items} keyOf={row=>row}>
     {#snippet children(row,index)}
     {const i=$derived(view.indices?.[index] ?? index)}
     {const track=$derived(results.recording.get(row.url))}
     {#if track}
-      {@render musicRow(track,i,{title:row.title,artist:row.artist,id:row.url,page:row.url,isrc:row.isrc,upc:row.upc,durationMs:row.durationMs || track.durationMs,number:i+1,disc:1})}
+      {@render musicRow(track,i,playback,{title:row.title,artist:row.artist,id:row.url,page:row.url,isrc:row.isrc,upc:row.upc,durationMs:row.durationMs || track.durationMs,number:i+1,disc:1})}
     {:else}
       <div class="track pendingRow">
         <span class="num">{String(i+1).padStart(2,'0')}</span>
         <span class="thumb"><Disc /><img loading="lazy" alt="" referrerpolicy="no-referrer" {...trackImage(row.url,row.artwork,'thumb')} /></span>
         <button class="text" title="О треке" aria-label="О треке: {row.title}"
           onclick={()=>inspect(trackInfo(row))}><TrackTitle item={row} /><small>{artistLabel(row.artist)}</small></button>
+        {#if view.popularity}<PopularityBadge row={view.popularity.byId.get(row.url)} selected={filters.order?.source} />{/if}
         {#if row.durationMs}<time>{formatTime(row.durationMs)}</time>{/if}
         {#if row.durationMs || servicePlayer(row.url)}
           <button class="icon" aria-label="Другие площадки: {row.title}" title="Плееры площадок" onclick={()=>player.showPlayers(row.url,row)}><Radio /></button>

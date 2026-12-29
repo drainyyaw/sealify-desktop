@@ -6,13 +6,15 @@
   import Check from '@lucide/svelte/icons/check';
   import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
   import FlowControls from './FlowControls.svelte';
+  import SettingStep from './SettingStep.svelte';
   import { defaults,effects,fadeLabel,type Pair } from './Flow';
   import type { Session } from './Session.svelte';
   let {player,compact=false,close}:{player:Session;compact?:boolean;close?:()=>void}=$props();
   const flow=$derived(player.flow);
   const o=$derived(flow.options);
   const switches=[['manual','При ручном переключении'],['preserveAlbum','Не сводить треки одного альбома'],
-    ['silence','Пропускать тишину'],['matchLevel','Выравнивать громкость на стыке'],['sync','Подстраивать ритм в автомиксе']] as const;
+    ['silence','Пропускать тишину'],['matchLevel','Выравнивать громкость на стыке'],['sync','Подстраивать ритм в автомиксе'],
+    ['preservePitch','Сохранять тональность при смене темпа']] as const;
   const next=$derived(player.upcoming[0]);
   function edit(pair?:Pair) {
     close?.();
@@ -36,6 +38,11 @@
     </button>
   </div>
   <FlowControls value={o} {compact} rules={compact?undefined:rules} change={patch=>flow.update({...patch,enabled:true})} />
+  {#if !compact}
+    <div class="prefRow tempo">Допустимое изменение темпа
+      <SettingStep name="Допустимое изменение темпа" min={1} max={8} step={1} value={o.tempoLimit} format={n=>`±${n}%`} change={tempoLimit=>flow.update({tempoLimit})} />
+    </div>
+  {/if}
   <div class={{bottom:!compact}}>
   {#if player.widgetId || (next && !player.flowSource(next))}
     <p>Для наложения треков и эффектов нужен файл или MP3. Виджеты площадок играют без сведения.</p>
@@ -62,6 +69,7 @@
 
 <style>
   .flowSettings{padding:1.05em var(--pad) 1.2em}
+  .tempo{margin-top:.75rem;flex-wrap:wrap;gap:.5em}
   .flowHeader,h2,.saved{display:flex;align-items:center;gap:.6rem}
   .flowHeader{margin-bottom:.85em}
   h2{margin-right:auto;font-size:1.3em;letter-spacing:-.035em}

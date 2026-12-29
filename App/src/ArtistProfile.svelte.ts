@@ -7,8 +7,9 @@ import { MemoryCache } from './MemoryCache';
 import type { CloudTrack } from './SoundCloud';
 import { artistSounds } from './ArtistSounds';
 import { soundCloudReleases, soundCloudRows, type SoundCloudAlbum } from './SoundCloudAlbums';
-import { soundCloudSet } from './SoundCloudSet';
+import { soundCloudSet, type SetIndex } from './SoundCloudSet';
 import { emptyFilters } from './TrackFilters';
+import { chartSources,type Charts,type ChartSource,type TopTrack } from './Popularity';
 import { findAlternatives, findSongUpload, releaseMatch } from './ReleaseSources';
 import { addCopy, checkedArchive, editionRows, loadEdition, marked, type AlbumTab, type Copies, type Edition, type Source, type TabInfo } from './Editions';
 import { albumCredits, appendAlbums, cardRelease, deezerDiscography, mergeReleases, openAlbum, yandexDiscography, type AlbumCard, type ArtistAlbums, type ArtistChoice, type DiscSource } from './AlbumSearch';
@@ -16,6 +17,24 @@ import { artistCandidates, loadOtherSongs, matchArtist, otherArtistTracks, type 
 
 type Tab = 'Обзор' | 'Треки' | 'Альбомы и EP' | 'Синглы' | 'Участие';
 const details = new MemoryCache<Credit[]>(200, 600_000);
+const topCache=new MemoryCache<TopTrack[]>(72,300_000);
+const pendingTop=new Map<string,Promise<TopTrack[]>>();
+
+function artistTop(source:ChartSource,id:string){
+  const key=`${source}:${id}`;
+  const cached=topCache.get(key);
+  if(cached)return Promise.resolve(cached);
+  const pending=pendingTop.get(key);
+  if(pending)return pending;
+  const query=source==='soundcloud' ? invoke<TopTrack[]>('soundcloud_top',{handle:id}) : invoke<TopTrack[]>('artist_top',{source,id});
+  const request=query.then(rows=>{
+    if(!Array.isArray(rows))throw new Error('Нет данных');
+    topCache.set(key,rows);
+    return rows;
+  }).finally(()=>pendingTop.delete(key));
+  pendingTop.set(key,request);
+  return request;
+}
 
 export class ArtistProfile {
   readonly artist: Artist;
@@ -52,12 +71,12 @@ export class ArtistProfile {
   private albums = $state.raw<Release[]>([]);
   private yandexAlbums = $state.raw<AlbumCard[]>([]);
   private deezerAlbums = $state.raw<AlbumCard[]>([]);
-  private deezerId?:string;
+  private deezerId=$state<string>();
   private deezerNext=$state<number>();
   private soundAlbums=$state.raw<SoundCloudAlbum[]>([]);
   private hydratedSet=$state.raw<SoundCloudAlbum>();
   private loadedSets=new MemoryCache<SoundCloudAlbum>(12,180_000);
-  private soundHandle='';
+  private soundHandle=$state('');
   loadingSets=$state(false);
   setsLimited=$state(false);
   setsError=$state(false);
@@ -69,6 +88,36 @@ export class ArtistProfile {
   moreError=$state(false);
   private choices=$state.raw<Candidates>({});
   private selected=$state<Partial<Record<Directory,string>>>({});
+  private readonly chartIds=$derived({...this.selected,deezer:this.deezerId,soundcloud:this.soundHandle});
+  private charts=$state.raw<Partial<Record<ChartSource,{id:string;rows?:TopTrack[];failed?:boolean}>>>({});
+  readonly popular=$derived.by(()=>{
+    const rows:Charts={};
+    const failed:ChartSource[]=[];
+    let loading=this.loadingDisc||this.matching||this.loadingSounds||this.loadingFeed;
+    for(const source of chartSources){
+      const id=this.chartIds[source];
+      if(!id)continue;
+      const chart=this.charts[source];
+      if(chart?.id!==id)loading=true;
+      else if(chart.failed)failed.push(source);
+      else if(chart.rows)rows[source]=chart.rows;
+      else loading=true;
+    }
+    return {rows,loading,failed};
+  });
+  loadPopularity(retry=false){
+    for(const source of chartSources){
+      const id=this.chartIds[source];
+      const old=this.charts[source];
+      if(!id || old?.id===id && !(retry&&old.failed))continue;
+      this.charts={...this.charts,[source]:{id}};
+      const finish=(rows?:TopTrack[])=>{
+        if(!this.lifetime.signal.aborted && this.charts[source]?.id===id)
+          this.charts={...this.charts,[source]:{id,rows,failed:!rows}};
+      };
+      void artistTop(source,id).then(finish,()=>finish());
+    }
+  }
   private moreSongs=$state.raw<Candidates>({});
   private requestedOthers=false;
   loadingOthers=$state(false);
@@ -365,15 +414,22 @@ export class ArtistProfile {
   }
 
   async loadSet(refresh=false) {
-    const album=this.album?.soundcloud,signal=this.editionJob?.signal;
+    let album=this.album?.soundcloud;
+    const signal=this.editionJob?.signal;
     if (!album || !signal || signal.aborted || this.loadingSet) return;
     this.setError=false;
     const cached=!refresh && this.loadedSets.get(album.page);
     if (cached) {this.hydratedSet=cached;return;}
     const known=this.soundRows.flatMap(row=>row.track ?? []);
-    if (!refresh && known.length===album.total) return;
+    if (!refresh && album.ids.length && known.length===album.total) return;
     this.loadingSet=true;
     try {
+      if (!album.ids.length) {
+        const index=await invoke<SetIndex>('soundcloud_set_index',{url:album.page});
+        if (signal.aborted) return;
+        album={...album,...index};
+        this.hydratedSet=album;
+      }
       const data=await soundCloudSet(album.page,signal,()=>{},{...album,tracks:[...album.tracks,...known]});
       if (signal.aborted) return;
       const restricted=new Set(album.restricted);
@@ -595,6 +651,14 @@ export class ArtistProfile {
     const controller=this.discovery=new AbortController();
     this.editionJob=new AbortController();
     this.albumError=false;
+    if (release.id.startsWith('archive:') && !release.tracks.length) {
+      this.loadingAlbum=true;
+      await this.loadFeed();
+      if (controller.signal.aborted || this.lifetime.signal.aborted) return;
+      this.loadingAlbum=false;
+      this.albumError=!this.collection?.tracks.length;
+      return;
+    }
     if (source==='soundcloud' && release.soundcloud || source==='apple' && /^\d+$/.test(release.id) ||
       (source==='yandex' || source==='deezer') && (release[source] || release.card?.provider===source)) this.source=source;
     if (release.soundcloud && release.id===release.soundcloud.page) {

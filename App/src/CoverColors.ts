@@ -1,8 +1,17 @@
 import { invoke } from '@tauri-apps/api/core';
 import { coverShades, type Shade } from './Accent';
 import { MemoryCache } from './MemoryCache';
+import { materialTheme } from './MaterialTheme';
 
 const cache=new MemoryCache<Shade[]>(64,30*60_000);
+const themes=new WeakMap<Shade[],ReturnType<typeof materialTheme>>();
+export type CoverColors={id:string;shades:Shade[]};
+
+export function coverTheme(shades:Shade[]){
+  if(!shades.length)return;
+  if(!themes.has(shades))themes.set(shades,materialTheme(shades));
+  return themes.get(shades);
+}
 
 function sample(image:CanvasImageSource){
   const canvas=document.createElement('canvas');
@@ -23,6 +32,7 @@ async function remote(src:string,signal:AbortSignal){
   try {
     copy.src=src;
     await copy.decode();
+    signal.throwIfAborted();
     return sample(copy);
   } catch {
     signal.throwIfAborted();
@@ -36,6 +46,7 @@ async function remote(src:string,signal:AbortSignal){
 
 export async function sampleCover(image:HTMLImageElement,src:string,signal:AbortSignal):Promise<Shade[]>{
   try {
+    signal.throwIfAborted();
     if(!src.startsWith('https://') || new URL(src).origin===location.origin)return sample(image);
     const saved=cache.get(src);
     if(saved)return saved;

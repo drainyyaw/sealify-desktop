@@ -46,12 +46,12 @@ export function discoveryContext(player:Session,seeds:CloudTrack[],tags:string,i
     overlap(tracks);
   }
   for(const list of lists.slice(0,32))overlap(list.tracks.slice(0,512));
-  const favoriteArtists=new Set<string>();
+  const likedTrackArtists=new Set<string>();
   for(const id of [...player.liked].slice(-256)){
     const song=player.songById(id);
     if(!song || song.cloud?.fromLikes)continue;
     const artist=primary(recording(song));
-    if(artist)favoriteArtists.add(artist);
+    if(artist)likedTrackArtists.add(artist);
   }
   if(includeLibrary){
     const rows=player.songs;
@@ -72,5 +72,5 @@ export function discoveryContext(player:Session,seeds:CloudTrack[],tags:string,i
   }
   return {mode:player.discovery,tags,liked:player.liked,recent:new Set(player.recent),scope,profile,saved,
     memory:settings?.learning?new Map(settings.memory):undefined,
-    offline:player.offline,favoriteArtists,together,library:[...library.values()]};
+    offline:player.offline,likedTrackArtists,together,library:[...library.values()]};
 }

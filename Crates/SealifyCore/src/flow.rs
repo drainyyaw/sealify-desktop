@@ -1,10 +1,11 @@
-use rodio::{Source, buffer::SamplesBuffer};
+use rodio::{Source, buffer::SamplesBuffer, nz};
 use serde::Deserialize;
 use std::{
     f32::consts::FRAC_PI_2,
     sync::{Arc, mpsc},
     time::Duration,
 };
+mod tempo;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -39,6 +40,8 @@ enum Stem {
 struct StemAudio {
     samples: Arc<[f32]>,
     offset_ms: u64,
+    rate: u32,
+    keylocked: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -50,6 +53,9 @@ pub struct Transition {
     curve: Curve,
     intensity: u8,
     rate: f32,
+    #[serde(default)]
+    preserve_pitch: bool,
+    beat_start: Option<u64>,
     balance: f32,
     #[serde(default)]
     stem_out: Stem,
@@ -66,6 +72,9 @@ impl Transition {
         for (i, token) in [self.clip_out, self.clip_in].into_iter().enumerate() {
             if let Some((offset, clip)) = token.and_then(&get) {
                 self.audio[i] = clip.stem([self.stem_out, self.stem_in][i], offset);
+                if i == 0 {
+                    self.bind_beat(&clip, offset);
+                }
             }
         }
     }
@@ -149,10 +158,10 @@ struct StemReader {
 
 impl StemReader {
     fn new(audio: StemAudio, frames: u64, rate: u32) -> Option<Self> {
-        let position = audio.offset_ms as f64 * f64::from(CLIP_RATE) / 1000.;
-        let step = f64::from(CLIP_RATE) / f64::from(rate);
+        let position = (audio.offset_ms as f64 * f64::from(audio.rate) / 1000.).round();
+        let step = f64::from(audio.rate) / f64::from(rate);
         if position + frames as f64 * step
-            > (audio.samples.len() / 2) as f64 + 0.015 * f64::from(CLIP_RATE)
+            > (audio.samples.len() / 2) as f64 + 0.015 * f64::from(audio.rate)
         {
             return None;
         }
@@ -160,7 +169,7 @@ impl StemReader {
             samples: audio.samples,
             position,
             step,
-            ramp: (frames as f32 * 0.2).min(rate as f32 * 0.45).max(1.),
+            ramp: (frames as f32 * 0.2).min(rate as f32 * 0.02).max(1.),
         })
     }
 
@@ -230,7 +239,7 @@ impl Fade {
         let t = (self.at as f32 / self.frames as f32).min(1.);
         let speed = match self.plan.effect {
             Effect::Vinyl if !self.incoming => 1. - self.amount * t * t,
-            Effect::Beat if !self.incoming => self.plan.rate,
+            Effect::Beat if !self.incoming && !self.plan.preserve_pitch => self.plan.rate,
             _ => 1.,
         };
         if let Some(stem) = &mut self.stem {
@@ -303,8 +312,8 @@ pub(crate) struct Deck<S> {
 
 pub(crate) fn deck<S: Source>(source: S, plan: Option<Transition>) -> (Deck<S>, Output) {
     let (tx, rx) = mpsc::channel();
-    let rate = source.sample_rate();
-    let channels = source.channels();
+    let rate = source.sample_rate().get();
+    let channels = source.channels().get();
     let fade = plan.map(|p| Fade::new(p, true, rate, channels));
     let input = Deck {
         source,
@@ -341,7 +350,9 @@ impl<S: Source> Iterator for Deck<S> {
                 self.fade = None;
             }
             let resample = self.fade.as_ref().is_some_and(|f| {
-                !f.incoming && matches!(f.plan.effect, Effect::Vinyl | Effect::Beat)
+                !f.incoming
+                    && (f.plan.effect == Effect::Vinyl
+                        || f.plan.effect == Effect::Beat && !f.plan.preserve_pitch)
             });
             let frame = &mut self.frame[..self.channels];
             if resample {
@@ -374,10 +385,10 @@ impl<S: Source> Iterator for Deck<S> {
 }
 
 impl<S: Source> Source for Deck<S> {
-    fn channels(&self) -> u16 {
+    fn channels(&self) -> rodio::ChannelCount {
         self.source.channels()
     }
-    fn sample_rate(&self) -> u32 {
+    fn sample_rate(&self) -> rodio::SampleRate {
         self.source.sample_rate()
     }
     fn total_duration(&self) -> Option<Duration> {
@@ -388,7 +399,7 @@ impl<S: Source> Source for Deck<S> {
     }
 }
 
-pub const CLIP_RATE: u32 = 24000;
+pub const CLIP_RATE: u32 = 48_000;
 pub const CLIP_MS: u64 = 18000;
 
 #[derive(Clone)]
@@ -396,15 +407,79 @@ pub struct Clip {
     mix: SamplesBuffer,
     len: usize,
     split: Option<[Arc<[f32]>; 2]>,
+    beat: Arc<tempo::BeatSource>,
 }
 
 impl Clip {
+    #[cfg(test)]
     pub(crate) fn new(samples: Vec<f32>) -> Self {
+        Self::at_rate(samples, CLIP_RATE)
+    }
+
+    fn at_rate(samples: Vec<f32>, rate: u32) -> Self {
         Self {
             len: samples.len(),
-            mix: SamplesBuffer::new(2, CLIP_RATE, samples),
+            mix: SamplesBuffer::new(nz!(2), rodio::SampleRate::new(rate).unwrap(), samples),
             split: None,
+            beat: Arc::default(),
         }
+    }
+
+    pub(crate) fn from_source(
+        mut input: impl Iterator<Item = f32>,
+        channels: u16,
+        rate: u32,
+    ) -> Self {
+        use audioadapter_buffers::direct::InterleavedSlice;
+        use rubato::{Fft, FixedSync, Resampler};
+        if !(8000..=192000).contains(&rate) || !(1..=32).contains(&channels) {
+            return Self::at_rate(Vec::new(), CLIP_RATE);
+        }
+        let count = (u64::from(rate) * CLIP_MS / 1000) as usize;
+        let mut stereo = Vec::with_capacity(2 * count);
+        let clean = |s: f32| if s.is_finite() { s } else { 0. };
+        for _ in 0..count {
+            let Some(left) = input.next() else { break };
+            let right = if channels == 1 {
+                left
+            } else {
+                let Some(right) = input.next() else { break };
+                if channels > 2 && input.nth(usize::from(channels - 3)).is_none() {
+                    break;
+                }
+                right
+            };
+            stereo.extend([clean(left), clean(right)]);
+        }
+        // A native-rate residual retains the original transients and high band.
+        if matches!(rate, 44_100 | CLIP_RATE) {
+            return Self::at_rate(stereo, rate);
+        }
+        let frames = stereo.len() / 2;
+        let resample = || {
+            let audio = InterleavedSlice::new(&stereo, 2, frames).ok()?;
+            let mut converter =
+                Fft::<f32>::new(rate as usize, CLIP_RATE as usize, 1024, 2, FixedSync::Both)
+                    .ok()?;
+            let mut out = converter
+                .process_all(&audio, frames, None)
+                .ok()?
+                .take_data();
+            out.truncate(2 * (frames * CLIP_RATE as usize / rate as usize));
+            Some(out)
+        };
+        Self::at_rate(
+            if frames == 0 {
+                Vec::new()
+            } else {
+                resample().unwrap_or_default()
+            },
+            CLIP_RATE,
+        )
+    }
+
+    pub fn sample_rate(&self) -> u32 {
+        self.mix.sample_rate().get()
     }
 
     pub fn samples(&self) -> impl Iterator<Item = f32> + use<> {
@@ -433,6 +508,8 @@ impl Clip {
         Some(StemAudio {
             samples: self.split.as_ref()?[index].clone(),
             offset_ms,
+            rate: self.sample_rate(),
+            keylocked: false,
         })
     }
 
@@ -441,18 +518,18 @@ impl Clip {
             self.split
                 .as_ref()?
                 .each_ref()
-                .map(|pcm| Self::measure(pcm.iter().copied())),
+                .map(|pcm| self.measure(pcm.iter().copied())),
         )
     }
 
     pub fn levels(&self) -> Vec<f32> {
-        Self::measure(self.samples())
+        self.measure(self.samples())
     }
 
-    fn measure(samples: impl Iterator<Item = f32>) -> Vec<f32> {
+    fn measure(&self, samples: impl Iterator<Item = f32>) -> Vec<f32> {
         let mut result = Vec::new();
         let mut sum = 0.;
-        let step = CLIP_RATE as usize * 2 / 100;
+        let step = self.sample_rate() as usize * 2 / 100;
         for (i, sample) in samples.enumerate() {
             sum += sample * sample;
             if (i + 1) % step == 0 {
@@ -495,6 +572,14 @@ impl Clip {
         {
             return Err("Разделение дорожек ещё не завершено.".into());
         }
+        if plan.needs_beat() {
+            if plan.beat_start != Some(start) || !plan.bind_beat(self, 0) {
+                return Err("Не удалось подготовить переход с сохранением тональности.".into());
+            }
+            if let Some(beat) = &mut plan.audio[0] {
+                beat.offset_ms = 0;
+            }
+        }
         let (first, handle) = deck(slice(self, start, plan.duration_ms)?, None);
         handle.finish(plan.clone());
         let (second, _) = deck(slice(other, cue, span)?, Some(plan));
@@ -514,6 +599,8 @@ mod tests {
             curve: Curve::Linear,
             intensity: 0,
             rate: 1.,
+            preserve_pitch: false,
+            beat_start: None,
             balance: 0.,
             stem_out: Stem::Full,
             stem_in: Stem::Full,
@@ -524,9 +611,157 @@ mod tests {
     }
 
     #[test]
+    fn native_stems_reconstruct_stereo_and_keep_the_upper_band() {
+        for rate in [44_100, 48_000] {
+            let mut mix = Vec::new();
+            let mut voice = Vec::new();
+            for i in 0..rate {
+                let phase = std::f64::consts::TAU * i as f64 / f64::from(rate);
+                let high = (15_000. * phase).sin() as f32 * 0.45;
+                let low = (440. * phase).sin() as f32 * 0.65;
+                mix.extend([low + high, low - high]);
+                voice.extend([low, low]);
+            }
+            let mut clip = Clip::from_source(mix.iter().copied(), 2, rate);
+            assert_eq!(clip.sample_rate(), rate);
+            assert_eq!(clip.levels().len(), 100);
+            assert!(clip.samples().eq(mix.iter().copied()));
+            clip.separate(voice).unwrap();
+            let [vocals, backing] = clip.split.as_ref().unwrap();
+            for (i, sample) in mix.iter().enumerate() {
+                assert!((sample - (vocals[i] + backing[i])).abs() < 2e-7);
+            }
+            let mut reader =
+                StemReader::new(clip.stem(Stem::Instrumental, 0).unwrap(), rate.into(), rate)
+                    .unwrap();
+            let mut frame = [0.25; 2];
+            reader.apply(&mut frame, u64::from(rate / 50), 1.);
+            assert_eq!(frame, [0., 0.]);
+            reader.apply(&mut frame, u64::from(rate / 50 + 1), 1.);
+            assert!(frame[0] > 0.3 && frame[1] < -0.3);
+        }
+    }
+
+    #[test]
+    fn resampled_excerpts_keep_clock_and_reject_ultrasonic_aliases() {
+        let input = (0..96_000).flat_map(|i| {
+            let t = std::f64::consts::TAU * f64::from(i) / 96_000.;
+            [(15_000. * t).sin() as f32, (33_000. * t).sin() as f32]
+        });
+        let clip = Clip::from_source(input, 2, 96_000);
+        assert_eq!(clip.sample_rate(), 48_000);
+        assert_eq!(clip.levels().len(), 100);
+        let pcm: Vec<_> = clip.samples().collect();
+        let frames = &pcm.as_chunks::<2>().0[1000..47000];
+        assert!(frames.iter().all(|s| s[1].abs() < 0.001));
+        assert!(frames.iter().any(|s| s[0].abs() > 0.99));
+    }
+
+    #[test]
+    fn keylock_uses_selected_stem_at_44100_and_rejects_unrendered_stems() {
+        let mut clip = Clip::at_rate(vec![0.5; 88_200], 44_100);
+        clip.separate(vec![0.; 88_200]).unwrap();
+        let mut plan = Transition {
+            effect: Effect::Beat,
+            rate: 1.04,
+            preserve_pitch: true,
+            beat_start: Some(100),
+            clip_out: Some(7),
+            stem_out: Stem::Vocals,
+            ..linear()
+        };
+        plan.bind_clips(|_| Some((0, clip.clone())));
+        assert_eq!(plan.fit_beat(), Some(false));
+        clip.prepare_beat(&plan).unwrap();
+        plan.bind_clips(|_| Some((0, clip.clone())));
+        plan.position_clips(100, 0);
+        assert_eq!(plan.fit_beat(), Some(true));
+        let audio = plan.audio[0].as_ref().unwrap();
+        assert_eq!(audio.rate, 44_100);
+        assert!(audio.samples.iter().all(|s| s.abs() < 1e-6));
+        plan.stem_out = Stem::Instrumental;
+        plan.bind_clips(|_| Some((0, clip.clone())));
+        assert_eq!(plan.fit_beat(), Some(false));
+    }
+
+    #[test]
+    fn keylock_preserves_a4_in_preview_and_after_a_late_deck_handoff() {
+        let pcm = (0..96_000)
+            .flat_map(|i| {
+                let sample = (std::f32::consts::TAU * 440. * i as f32 / 48000.).sin() * 0.5;
+                [sample, sample]
+            })
+            .collect();
+        let clip = Clip::new(pcm);
+        let silent = Clip::new(vec![0.; 96000]);
+        let mut plan = Transition {
+            duration_ms: 1000,
+            effect: Effect::Beat,
+            preserve_pitch: true,
+            beat_start: Some(250),
+            rate: 125. / 120.,
+            clip_out: Some(1),
+            ..linear()
+        };
+        assert!(clip.preview(&silent, 250, 0, plan.clone()).is_err());
+        clip.prepare_beat(&plan).unwrap();
+        let check = |samples: Vec<f32>, hz: usize| {
+            let mono: Vec<_> = samples
+                .into_iter()
+                .step_by(2)
+                .skip(hz / 5)
+                .take(hz / 2)
+                .collect();
+            let crossings = mono.windows(2).filter(|x| x[0] <= 0. && x[1] > 0.).count();
+            assert!(crossings.abs_diff(220) <= 1, "{} Hz", 2 * crossings);
+        };
+        check(
+            clip.preview(&silent, 250, 0, plan.clone())
+                .unwrap()
+                .collect(),
+            CLIP_RATE as usize,
+        );
+        plan.duration_ms -= 50;
+        plan.bind_clips(|_| Some((1000, clip.clone())));
+        plan.position_clips(1300, 0);
+        assert_eq!(plan.fit_beat(), Some(true));
+        assert!(plan.duration_ms.abs_diff(950) <= 8);
+        let (first, handle) = deck(
+            SamplesBuffer::new(nz!(2), nz!(48000), vec![0.; 96000]),
+            None,
+        );
+        assert!(handle.finish(plan));
+        check(first.collect(), 48000);
+    }
+
+    #[test]
+    fn missed_keylock_uses_original_pitch_and_late_start_trims_to_pcm() {
+        let mut plan = Transition {
+            effect: Effect::Beat,
+            preserve_pitch: true,
+            rate: 0.96,
+            ..linear()
+        };
+        assert_eq!(plan.fit_beat(), Some(false));
+        let mut fade = Fade::new(plan.clone(), false, 48000, 2);
+        assert_eq!(fade.apply(&mut [0.5; 2]), 1.);
+        plan.audio[0] = Some(StemAudio {
+            samples: vec![0.25; 48000].into(),
+            offset_ms: 100,
+            rate: 48000,
+            keylocked: true,
+        });
+        assert_eq!(plan.fit_beat(), Some(true));
+        assert_eq!(plan.duration_ms, 400);
+        plan.audio[0].as_mut().unwrap().offset_ms = 390;
+        assert_eq!(plan.fit_beat(), Some(false));
+        assert!(plan.audio[0].is_none());
+    }
+
+    #[test]
     fn isolated_stereo_in_preview_and_live_mix_returns_to_original_audio() {
-        let mut a = Clip::new(vec![0.75; 96000]);
-        let mut b = Clip::new(vec![0.5; 96000]);
+        let mut a = Clip::new(vec![0.75; 192000]);
+        let mut b = Clip::new(vec![0.5; 192000]);
         let mut plan = Transition {
             duration_ms: 1000,
             fade_in_ms: Some(500),
@@ -537,17 +772,17 @@ mod tests {
             ..linear()
         };
         assert!(a.preview(&b, 500, 500, plan.clone()).is_err());
-        assert!(a.separate(vec![f32::NAN; 96000]).is_err());
+        assert!(a.separate(vec![f32::NAN; 192000]).is_err());
         assert!(a.separate(vec![0.; 24]).is_err());
-        a.separate([vec![0.; 24000], vec![0.25; 72000]].concat())
+        a.separate([vec![0.; 48000], vec![0.25; 144000]].concat())
             .unwrap();
-        b.separate([vec![0.; 24000], [0.125, 0.25].repeat(36000)].concat())
+        b.separate([vec![0.; 48000], [0.125, 0.25].repeat(72000)].concat())
             .unwrap();
         let preview: Vec<_> = a.preview(&b, 500, 500, plan.clone()).unwrap().collect();
         assert_eq!(preview[0], 0.75);
-        assert!((preview[24000] - 0.375).abs() < 0.001);
-        assert!((preview[24001] - 0.5).abs() < 0.001);
-        assert!((preview[47996] - 0.5).abs() < 0.001);
+        assert!((preview[48000] - 0.375).abs() < 0.001);
+        assert!((preview[48001] - 0.5).abs() < 0.001);
+        assert!((preview[95996] - 0.5).abs() < 0.001);
         plan.bind_clips(|id| {
             Some(if id == 1 {
                 (9500, a.clone())
@@ -556,9 +791,12 @@ mod tests {
             })
         });
         plan.position_clips(10000, 2500);
-        let (first, output) = deck(SamplesBuffer::new(2, 48000, vec![0.75; 192000]), None);
+        let (first, output) = deck(
+            SamplesBuffer::new(nz!(2), nz!(48000), vec![0.75; 192000]),
+            None,
+        );
         let (second, _) = deck(
-            SamplesBuffer::new(2, 44100, vec![0.5; 176400]),
+            SamplesBuffer::new(nz!(2), nz!(44100), vec![0.5; 176400]),
             Some(plan.clone()),
         );
         assert!(output.finish(plan.clone()));
@@ -572,8 +810,8 @@ mod tests {
         plan.stem_out = Stem::Vocals;
         plan.stem_in = Stem::Instrumental;
         let inverse: Vec<_> = a.preview(&b, 500, 500, plan).unwrap().collect();
-        assert!((inverse[24000] - 0.5).abs() < 0.001);
-        assert!((inverse[24001] - 0.375).abs() < 0.001);
+        assert!((inverse[48000] - 0.5).abs() < 0.001);
+        assert!((inverse[48001] - 0.375).abs() < 0.001);
     }
 
     #[test]
@@ -611,9 +849,12 @@ mod tests {
         for (out_ms, in_ms) in [(500, 1000), (1000, 500)] {
             plan.duration_ms = out_ms;
             plan.fade_in_ms = Some(in_ms);
-            let (first, output) = deck(SamplesBuffer::new(2, 48000, vec![1.; 192000]), None);
+            let (first, output) = deck(
+                SamplesBuffer::new(nz!(2), nz!(48000), vec![1.; 192000]),
+                None,
+            );
             let (second, _) = deck(
-                SamplesBuffer::new(2, 44100, vec![1.; 176400]),
+                SamplesBuffer::new(nz!(2), nz!(44100), vec![1.; 176400]),
                 Some(plan.clone()),
             );
             assert!(output.finish(plan.clone()));
@@ -624,12 +865,12 @@ mod tests {
             let full = 44100 * 2 * in_ms as usize / 1000;
             assert!((second[full / 2] - 0.5).abs() < 0.001);
             assert_eq!(second[full], 1.);
-            let a = Clip::new(vec![0.2; 48 * out_ms as usize]);
-            let b = Clip::new(vec![0.8; 48000]);
+            let a = Clip::new(vec![0.2; 96 * out_ms as usize]);
+            let b = Clip::new(vec![0.8; 96000]);
             let mix: Vec<_> = a.preview(&b, 0, 0, plan.clone()).unwrap().collect();
-            assert!(mix.len().abs_diff(48000) < 8);
+            assert!(mix.len().abs_diff(96000) < 8);
             let expected = if in_ms > out_ms { 0.6 } else { 0.85 };
-            assert!((mix[36000] - expected).abs() < 0.001);
+            assert!((mix[72000] - expected).abs() < 0.001);
         }
         for ms in [0, 149, 12001, u64::MAX] {
             assert!(
@@ -661,7 +902,7 @@ mod tests {
                 intensity: 80,
                 ..linear()
             };
-            let music = || SamplesBuffer::new(2, 1000, vec![0.5; 2400]);
+            let music = || SamplesBuffer::new(nz!(2), nz!(1000), vec![0.5; 2400]);
             let (a, handle) = deck(music(), None);
             assert!(handle.finish(plan.clone()));
             let (b, _) = deck(music(), Some(plan));

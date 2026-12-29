@@ -24,6 +24,8 @@ pub(super) struct Credential {
 
 fn read(target: PCWSTR) -> Result<Option<Credential>, &'static str> {
     let mut ptr = null_mut();
+    // SAFETY: both targets are fixed, nul-terminated wide strings. CredReadW
+    // returns a single allocation, freed after copying the two fields.
     unsafe {
         if CredReadW(target, CRED_TYPE_GENERIC, 0, &mut ptr) == 0 {
             return if GetLastError() == ERROR_NOT_FOUND {
@@ -120,6 +122,7 @@ fn write_credential(target: PCWSTR, id: &str, value: &str) -> Result<(), &'stati
         Persist: CRED_PERSIST_LOCAL_MACHINE,
         ..Default::default()
     };
+    // SAFETY: CredWriteW copies the fields synchronously while all buffers live.
     if unsafe { CredWriteW(&row, 0) } == 0 {
         return Err(ERROR);
     }
@@ -154,6 +157,7 @@ fn clear_target(target: PCWSTR) -> Result<(), &'static str> {
 }
 
 fn delete_credential(target: PCWSTR) -> Result<(), &'static str> {
+    // SAFETY: target points to a live nul-terminated UTF-16 string.
     if unsafe {
         CredDeleteW(target, CRED_TYPE_GENERIC, 0) == 0 && GetLastError() != ERROR_NOT_FOUND
     } {

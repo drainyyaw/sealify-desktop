@@ -18,6 +18,7 @@ export type Playback = {
   levels?: [number, number][];
   rhythm?: Hit[];
   overlapMs?: number;
+  keylock?: boolean;
   fadeInMs?: number;
   volume: number;
 };

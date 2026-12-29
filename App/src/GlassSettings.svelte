@@ -5,6 +5,7 @@
   import CircleCheck from '@lucide/svelte/icons/circle-check';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import Check from '@lucide/svelte/icons/check';
+  import Palette from '@lucide/svelte/icons/palette';
   import { prefersReducedMotion } from 'svelte/motion';
   import { defaultGlass, uiScales, type Preferences } from './Preferences.svelte';
   import type { Session } from './Session.svelte';
@@ -15,10 +16,10 @@
   import SettingStep from './SettingStep.svelte';
   import AccentPicker from './AccentPicker.svelte';
   import { wallpaper } from './Wallpaper';
-  import { accents, defaultAccent, type CoverAccent } from './Accent';
+  import { accents, coverAccentModes, defaultAccent } from './Accent';
 
   let {preferences,player}:{preferences:Preferences;player:Session}=$props();
-  const glass=$derived(preferences.value.glass);
+  const glass=$derived(preferences.glass);
   const song=$derived(player.current ?? demoCard(0,'vinyl',glass.tone));
   const controls=[
     {key:'transparency',title:'Прозрачность',max:60,unit:'%'},
@@ -32,7 +33,15 @@
     {name:'Кристалл',values:{transparency:60,blur:36,shine:100,radius:28}},
   ];
   const tones=[{key:'milk',label:'Молочный'},{key:'dark',label:'Тёмная'}] as const;
-  const modes:[CoverAccent|undefined,string][]=[[undefined,'Выкл.'],['palette','Из палитры'],['artwork','С обложки']];
+  const hints={palette:'Ближайший к обложке цвет из пяти готовых.',artwork:'Оттенок обложки, ближайший к выбранному акценту.',
+    material:'Палитра меняется вместе с обложкой. Если цвета не найдены, останется базовый акцент.'};
+  const material=$derived(preferences.material);
+  const ranges=[
+    {key:'saturation',title:'Насыщенность',max:150,step:5,unit:'%'},
+    {key:'backgroundStrength',title:'Интенсивность фона',max:100,step:5,unit:'%'},
+    {key:'transitionMs',title:'Длительность перехода',max:2000,step:100,unit:' мс'},
+  ] as const;
+  const tints=[['tintGlass','Тонировать стекло'],['tintNotifications','Цвета в уведомлениях'],['tintWaveform','Цвета на волне трека']] as const;
   const reduced=$derived(preferences.reduced);
   const changed=$derived(controls.some(({key})=>glass[key]!==defaultGlass[key]));
   const percent=(n:number)=>`${n}%`;
@@ -87,13 +96,13 @@
       <div class="prefRow adaptive">
         <span id="cover-accent-title">Акцент по обложке</span>
         <div class="accentModes" role="group" aria-labelledby="cover-accent-title" aria-describedby={glass.coverAccent?'cover-accent-hint':undefined}>
-          {#each modes as [mode,label]}
+          {#each coverAccentModes as [mode,label]}
             <button data-accent-mode={mode??'off'} aria-pressed={glass.coverAccent===mode} disabled={!preferences.ready || reduced}
               onclick={()=>preferences.setGlass({coverAccent:mode})}>{label}</button>
           {/each}
         </div>
         {#if glass.coverAccent}
-          <small id="cover-accent-hint">{glass.coverAccent==='palette'?'Ближайший к обложке цвет из пяти готовых.':'Оттенок обложки, ближайший к выбранному акценту.'}</small>
+          <small id="cover-accent-hint">{hints[glass.coverAccent]}</small>
         {/if}
       </div>
     {/if}
@@ -111,6 +120,40 @@
     {#if preferences.scaleError}<p role="alert">{preferences.scaleError}</p>
     {:else if preferences.appliedScale<preferences.uiScale}<p role="status">Сейчас {preferences.appliedScale}%. Увеличьте окно для {preferences.uiScale}%.</p>{/if}
   </section>
+  {#if glass.coverBackground && glass.coverAccent==='material'}
+    <section class="glassPanel column materialOptions" aria-labelledby="material-title">
+      <div class="panelTitle">
+        <h2 id="material-title"><Palette />Динамическая тема Material</h2>
+        <button class="icon" aria-label="Сбросить настройки Material" disabled={!preferences.ready || reduced}
+          onclick={()=>preferences.setGlass({material:undefined})}><RotateCcw /></button>
+      </div>
+      <div class="materialControls">
+        <div class="materialRanges">
+          {#each ranges as {key,title,max,step,unit}}
+            {const value=$derived(material[key])}
+            <label><span>{title}</span><strong>{value}{unit}</strong>
+              <input class="settingRange" type="range" min="0" {max} {step} {value} data-material-setting={key} aria-label={title} aria-valuetext="{value}{unit}"
+                style:--fill="{value/max*100}%" disabled={!preferences.ready || reduced || (key==='transitionMs' && (prefersReducedMotion.current || !preferences.value.animationSpeed))}
+                oninput={e=>preferences.setMaterial({[key]:e.currentTarget.valueAsNumber},true)} onchange={()=>preferences.commit()} />
+            </label>
+          {/each}
+        </div>
+        <div>
+          {#each tints as [key,title]}
+            <button class="prefRow" role="switch" data-material-setting={key} aria-checked={material[key]} disabled={!preferences.ready || reduced}
+              onclick={()=>preferences.setMaterial({[key]:!material[key]})}>{title}<i aria-hidden="true"></i></button>
+          {/each}
+        </div>
+      </div>
+      {#if preferences.palette}
+        <div class="tonesPreview" aria-hidden="true">
+          {#each [preferences.palette.base,preferences.palette.secondary,preferences.palette.rest,preferences.palette.glass,preferences.palette.card] as color}
+            <i style:background={color}></i>
+          {/each}
+        </div>
+      {:else}<p>Включите трек с цветной обложкой, чтобы увидеть палитру.</p>{/if}
+    </section>
+  {/if}
   <section class="glassPanel column motionSettings" aria-label="Движение и текст">
     <div class="prefRow"><span>Скорость анимаций</span>
       <SettingStep id="animation-speed" name="Скорость анимаций" max={200} step={25} value={preferences.value.animationSpeed} disabled={!preferences.ready}
@@ -185,6 +228,12 @@
   .accentModes button{padding:.46rem .18rem;font-size:.9em;border-radius:2rem;white-space:normal}
   .accentModes button:hover{color:var(--accent-ink)}
   .accentModes [aria-pressed=true]{color:var(--accent-ink);background:var(--card);box-shadow:0 1px 4px #0002}
+  .materialOptions{grid-column:span 2;display:grid;align-content:center;gap:1.1rem;padding-block:1.24rem}
+  .materialOptions+.motionSettings{grid-column:span 2}
+  .materialControls{display:grid;grid-template-columns:1fr 1fr;gap:2.3rem;align-items:center}
+  .materialRanges{display:grid;gap:.64rem;font-size:.92rem}
+  .tonesPreview{display:flex;height:1.45rem;overflow:hidden;border-radius:1rem;border:1px solid var(--rule)}
+  .tonesPreview i{flex:1}
   .swatches{display:flex;align-items:center;gap:.2rem}
   .swatch{position:relative;width:1.72rem;height:1.72rem;border-radius:50%;background:var(--swatch);border:2px solid transparent;background-clip:padding-box;cursor:pointer}
   .swatch:hover{scale:1.1}
@@ -199,11 +248,11 @@
   #glass-preview{position:fixed;inset:auto 0 clamp(24px,6vh,70px);margin:auto;width:min(660px,93vw);max-height:83vh;padding:1.45rem 1.75rem 1.25rem;color:var(--ink);background:var(--floating-surface,var(--card));box-shadow:0 14px 60px #0003}
   #glass-preview::backdrop{background:transparent}
   .controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.2rem 2.2rem;margin:1.5rem 0 1rem}
-  .controls label{display:grid;grid-template-columns:1fr auto;align-items:center;gap:.4rem;font-weight:650}
+  .controls label,.materialRanges label{display:grid;grid-template-columns:1fr auto;align-items:center;gap:.4rem;font-weight:650}
   label:has(:disabled){opacity:.5}strong{font-size:.94em;color:var(--accent-ink);font-variant-numeric:tabular-nums}input{grid-column:1/-1}
   .done{display:flex;margin-left:auto;padding:.65rem 1.1rem;background:var(--accent-soft)}.done:hover{background:var(--tint)}
   p{font-size:.86rem;margin:.35rem 0;color:var(--muted)}
-  @media(max-width:1000px){.appearance{grid-template-columns:repeat(2,minmax(0,1fr))}.landscape .window{width:88%}}
+  @media(max-width:1000px){.appearance{grid-template-columns:repeat(2,minmax(0,1fr))}.landscape .window{width:88%}.materialOptions{grid-column:auto}.materialOptions+.motionSettings{grid-column:1/-1}.materialControls{grid-template-columns:1fr;gap:.4rem}}
   @media(max-width:660px){.appearance,.controls{grid-template-columns:1fr}.landscape .window{padding:.6rem}.captionText{padding:.6rem}.materials{gap:.45rem}.glassSettings{padding:.8rem}}
   @media(max-height:700px){.glassSettings{padding-block:.65rem}.materials{margin-top:.5rem}.landscape{height:82px}.window{padding:.52rem .7rem}.captionText{padding-block:.5rem}}
 </style>

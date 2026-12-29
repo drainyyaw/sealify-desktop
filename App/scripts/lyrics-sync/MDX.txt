@@ -1,0 +1,29 @@
+Flow music separation: UVR-MDX-NET-Voc_FT and UVR-MDX-NET-Inst_HQ_4.
+Credit: Ultimate Vocal Remover, Anjok and the UVR developers.
+Original MDX-Net architecture: KUIELab and Woosung Choi.
+Weights: https://github.com/TRvlvr/model_repo/releases/tag/all_public_uvr_models
+Model use and credit: https://github.com/Anjok07/ultimatevocalremovergui/tree/v5.6#license
+Architecture: https://github.com/kuielab/mdx-net
+
+MIT License
+
+Copyright (c) 2022 Ultimate Vocal Remover
+Copyright (c) 2020 KINoAI
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

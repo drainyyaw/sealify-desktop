@@ -14,6 +14,8 @@ pub struct Connection(Handle, Handle);
 
 impl Connection {
     pub fn open(host: &str) -> Result<Self> {
+        // SAFETY: handles are null-checked and closed in Drop on every path;
+        // strings are NUL-terminated and outlive the calls.
         unsafe {
             let agent = wide(AGENT);
             let session = WinHttpOpen(
@@ -36,7 +38,14 @@ impl Connection {
         }
     }
 
-    pub fn request(&self, verb: &str, path: &str, header: Option<&str>, body: &[u8]) -> Result<(u32, Vec<u8>)> {
+    pub fn request(
+        &self,
+        verb: &str,
+        path: &str,
+        header: Option<&str>,
+        body: &[u8],
+    ) -> Result<(u32, Vec<u8>)> {
+        // SAFETY: as in open(); the request handle is closed on all paths.
         unsafe {
             let verb = wide(verb);
             let path = wide(path);
@@ -58,7 +67,12 @@ impl Connection {
         }
     }
 
-    fn perform(&self, request: Handle, header: Option<&str>, body: &[u8]) -> Result<(u32, Vec<u8>)> {
+    fn perform(
+        &self,
+        request: Handle,
+        header: Option<&str>,
+        body: &[u8],
+    ) -> Result<(u32, Vec<u8>)> {
         unsafe {
             if let Some(header) = header {
                 let header = wide(header);
@@ -74,8 +88,15 @@ impl Connection {
             } else {
                 Some(body.as_ptr() as *const _)
             };
-            WinHttpSendRequest(request, None, optional, body.len() as u32, body.len() as u32, 0)
-                .map_err(|_| Error::Transport("WinHttpSendRequest".into()))?;
+            WinHttpSendRequest(
+                request,
+                None,
+                optional,
+                body.len() as u32,
+                body.len() as u32,
+                0,
+            )
+            .map_err(|_| Error::Transport("WinHttpSendRequest".into()))?;
             WinHttpReceiveResponse(request, std::ptr::null_mut())
                 .map_err(|_| Error::Transport("WinHttpReceiveResponse".into()))?;
             let mut status = 0u32;
@@ -93,8 +114,13 @@ impl Connection {
             let mut chunk = [0u8; 64 * 1024];
             loop {
                 let mut read = 0u32;
-                WinHttpReadData(request, chunk.as_mut_ptr() as *mut _, chunk.len() as u32, &mut read)
-                    .map_err(|_| Error::Transport("WinHttpReadData".into()))?;
+                WinHttpReadData(
+                    request,
+                    chunk.as_mut_ptr() as *mut _,
+                    chunk.len() as u32,
+                    &mut read,
+                )
+                .map_err(|_| Error::Transport("WinHttpReadData".into()))?;
                 if read == 0 {
                     break;
                 }

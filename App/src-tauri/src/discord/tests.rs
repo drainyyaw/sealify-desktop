@@ -463,6 +463,10 @@ fn local_rpc_handshake_updates_ping_and_clear() {
                 assert_eq!(request["args"]["activity"]["details"].as_str(), expected);
                 if expected.is_some() {
                     assert_eq!(request["args"]["activity"]["state"], "Глубина");
+                    assert_eq!(
+                        request["args"]["activity"]["buttons"],
+                        json!([{"label":"ВКИНУТЬСЯ", "url":"https://soundcloud.com/ocean/song"}])
+                    );
                 }
                 if step == 1 {
                     assert!(request["args"]["activity"]["assets"].is_object());

@@ -9,13 +9,19 @@ pub enum Error {
         status: reqwest::StatusCode,
         body: String,
     },
-    Api { code: i64, message: String },
+    Api {
+        code: i64,
+        message: String,
+    },
     AuthFailed(String),
     TwoFactorRequired {
         validation_type: String,
         phone_mask: Option<String>,
     },
-    CaptchaRequired { captcha_sid: String, captcha_img: String },
+    CaptchaRequired {
+        captcha_sid: String,
+        captcha_img: String,
+    },
     NoStream(String),
     Json(serde_json::Error),
     Io(io::Error),
@@ -35,12 +41,21 @@ impl fmt::Display for Error {
             }
             Error::Api { code, message } => write!(f, "vk api error {code}: {message}"),
             Error::AuthFailed(msg) => write!(f, "auth failed: {msg}"),
-            Error::TwoFactorRequired { validation_type, phone_mask } => write!(
+            Error::TwoFactorRequired {
+                validation_type,
+                phone_mask,
+            } => write!(
                 f,
                 "2FA required ({validation_type}{}) — pass the code via login_2fa",
-                phone_mask.as_deref().map(|m| format!(", {m}")).unwrap_or_default()
+                phone_mask
+                    .as_deref()
+                    .map(|m| format!(", {m}"))
+                    .unwrap_or_default()
             ),
-            Error::CaptchaRequired { captcha_sid, captcha_img } => {
+            Error::CaptchaRequired {
+                captcha_sid,
+                captcha_img,
+            } => {
                 write!(f, "captcha required (sid {captcha_sid}, {captcha_img})")
             }
             Error::NoStream(what) => write!(f, "no downloadable stream for {what}"),

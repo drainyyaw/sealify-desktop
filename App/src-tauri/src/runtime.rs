@@ -20,6 +20,8 @@ fn installed() -> Option<PathBuf> {
     let mut choices = Vec::new();
     for folder in [FOLDERID_ProgramFilesX86, FOLDERID_ProgramFiles] {
         let mut path = std::ptr::null_mut();
+        // SAFETY: the output is a CoTaskMem-allocated, nul-terminated string
+        // on success. take_pwstr copies it and releases that allocation once.
         if unsafe { SHGetKnownFolderPath(&folder, 0, std::ptr::null_mut(), &mut path) } != 0 {
             continue;
         }
@@ -50,6 +52,7 @@ fn installed() -> Option<PathBuf> {
 pub fn locate() {
     const ARGS: &str = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
     if std::env::var_os(ARGS).is_none() {
+        // SAFETY: Windows only, before creating the app or its WebView2 environment.
         unsafe { std::env::set_var(ARGS, "--disable-gpu-rasterization") };
     }
     const FOLDER: &str = "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER";
@@ -57,6 +60,7 @@ pub fn locate() {
         && tauri::webview_version().is_err()
         && let Some(path) = installed()
     {
+        // SAFETY: called only on Windows, at process startup before Tauri.
         unsafe { std::env::set_var(FOLDER, path) };
     }
 }

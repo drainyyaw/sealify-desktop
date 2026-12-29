@@ -101,19 +101,17 @@ async fn main() {
 
     let ym = match (token, login, password) {
         (Some(t), _, _) => YandexMusic::with_token(t),
-        (None, Some(user), Some(pass)) => {
-            match YandexMusic::login(&user, &pass).await {
-                Ok(ym) => {
-                    let name = ym.check_token().await.unwrap_or_else(|_| "unknown".into());
-                    eprintln!("logged in as {name}");
-                    ym
-                }
-                Err(e) => {
-                    eprintln!("login failed: {e}");
-                    std::process::exit(1);
-                }
+        (None, Some(user), Some(pass)) => match YandexMusic::login(&user, &pass).await {
+            Ok(ym) => {
+                let name = ym.check_token().await.unwrap_or_else(|_| "unknown".into());
+                eprintln!("logged in as {name}");
+                ym
             }
-        }
+            Err(e) => {
+                eprintln!("login failed: {e}");
+                std::process::exit(1);
+            }
+        },
         (None, None, None) => YandexMusic::anonymous(),
         _ => {
             eprintln!("--login and --password must be given together (or use --token)");
@@ -159,7 +157,12 @@ async fn main() {
                     Ok(d) => {
                         ok += 1;
                         let tag = if d.preview { " [preview 30s]" } else { "" };
-                        println!("  {} -> {} ({} bytes){tag}", track.title, d.path.display(), d.bytes);
+                        println!(
+                            "  {} -> {} ({} bytes){tag}",
+                            track.title,
+                            d.path.display(),
+                            d.bytes
+                        );
                     }
                     Err(e) => eprintln!("  {}: {e}", track.title),
                 }

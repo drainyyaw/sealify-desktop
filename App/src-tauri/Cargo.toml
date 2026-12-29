@@ -14,6 +14,11 @@ serde_json = "1"
 tauri-build = "2"
 
 [dependencies]
+audioadapter-buffers = "5.1"
+lofty = "0.26.0"
+rubato = "5.2.0"
+symphonia-core = "0.5.5"
+tempfile = "3"
 tauri = "2"
 dunce = "1"
 junction = { version = "2.1", default-features = false }
@@ -44,7 +49,7 @@ windows-core = "0.62"
 windows-numerics = "0.3"
 windows-version = "0.1"
 winreg = "0.56"
-windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_Security_Credentials", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_Storage_Xps", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_Security_Cryptography", "Win32_Security_Credentials", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_Storage_Xps", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Threading"] }
 
 [features]
 default = ["custom-protocol"]

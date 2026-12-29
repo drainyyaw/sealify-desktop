@@ -28,6 +28,8 @@ const CACHE: &str = r"EBWebView\Default\Cache";
 fn create_private_data(path: &Path) -> bool {
     let mut descriptor = std::ptr::null_mut();
     let directory: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: both input strings are terminated. The descriptor belongs to
+    // this call, remains valid through CreateDirectoryW and is freed once.
     unsafe {
         if ConvertStringSecurityDescriptorToSecurityDescriptorW(
             w!("D:P(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"),
@@ -105,6 +107,8 @@ pub enum Folder {
 
 fn webview_cache(view: PlatformWebview) -> Option<PathBuf> {
     let mut path = PWSTR::null();
+    // SAFETY: called on the owning WebView2 thread. ProfilePath allocates the
+    // returned string with CoTaskMemAlloc; take_pwstr copies and frees it.
     unsafe {
         let core = view.controller().CoreWebView2().ok()?;
         let profile = core.cast::<ICoreWebView2_13>().ok()?.Profile().ok()?;
@@ -123,6 +127,8 @@ fn open_folder(window: &WebviewWindow, path: &Path) -> Result<(), &'static str> 
     }
     let owner = window.hwnd().map_err(|_| OPEN_ERROR)?;
     let directory: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: the directory is resolved natively and NUL-terminated. The
+    // renderer can only select a Folder variant, never supply a shell target.
     let result = unsafe {
         ShellExecuteW(
             owner.0,

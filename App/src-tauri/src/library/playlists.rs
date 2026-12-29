@@ -11,10 +11,6 @@ use std::{
     sync::Mutex,
 };
 use tauri::{AppHandle, Manager};
-use winreg::{
-    RegKey,
-    enums::{HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_WOW64_64KEY},
-};
 
 pub(crate) const MAX_TRACKS: usize = 2000;
 const MAX_BYTES: usize = 16 * 1024 * 1024;
@@ -163,32 +159,6 @@ fn update(path: &Path, url: &str, replacement: Option<&Playlist>) -> Result<(), 
     storage::write(path, &bytes).map_err(|_| WRITE)
 }
 
-fn installed_choice(key: &RegKey, exe: &Path) -> bool {
-    if key.get_value::<u32, _>("LoadBuiltinPlaylists").ok() != Some(0) {
-        return true;
-    }
-    let Ok(directory) = key.get_value::<std::ffi::OsString, _>("InstallLocation") else {
-        return true;
-    };
-    let installed = PathBuf::from(directory).join("Sealify.exe");
-    dunce::simplified(exe).to_string_lossy().to_lowercase()
-        != dunce::simplified(&installed)
-            .to_string_lossy()
-            .to_lowercase()
-}
-
-#[tauri::command]
-pub fn builtin_playlists_enabled() -> bool {
-    let key = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(
-        r"Software\Microsoft\Windows\CurrentVersion\Uninstall\app.sealify.desktop",
-        KEY_QUERY_VALUE | KEY_WOW64_64KEY,
-    );
-    match (key, std::env::current_exe()) {
-        (Ok(key), Ok(exe)) => installed_choice(&key, &exe),
-        _ => true,
-    }
-}
-
 #[tauri::command]
 pub async fn saved_playlists(app: AppHandle) -> Result<Vec<Playlist>, &'static str> {
     tauri::async_runtime::spawn_blocking(move || read(&path(&app)?))
@@ -216,31 +186,6 @@ pub async fn remove_playlist(app: AppHandle, url: String) -> Result<(), &'static
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn builtin_choice_is_scoped_to_the_installed_player() {
-        let user = RegKey::predef(HKEY_CURRENT_USER);
-        let path = format!(r"Software\SealifySetupTest\{:x}", getrandom::u64().unwrap());
-        let (key, _) = user.create_subkey(&path).unwrap();
-        let exe = Path::new(r"D:\Музыка и плееры\Sealify\Sealify.exe");
-        key.set_value("InstallLocation", &r"D:\Музыка и плееры\Sealify")
-            .unwrap();
-        assert!(installed_choice(&key, exe));
-        key.set_value("LoadBuiltinPlaylists", &0u32).unwrap();
-        assert!(!installed_choice(&key, exe));
-        assert!(!installed_choice(
-            &key,
-            Path::new(r"d:\музыка и плееры\Sealify\SEALIFY.EXE")
-        ));
-        assert!(installed_choice(
-            &key,
-            Path::new(r"D:\Portable\Sealify.exe")
-        ));
-        key.set_value("LoadBuiltinPlaylists", &1u32).unwrap();
-        assert!(installed_choice(&key, exe));
-        drop(key);
-        user.delete_subkey(path).unwrap();
-    }
 
     #[test]
     fn snapshots_validate_restore_replace_and_remove() {

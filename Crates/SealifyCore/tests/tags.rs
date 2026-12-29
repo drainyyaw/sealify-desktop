@@ -35,7 +35,7 @@ fn reads_tags_from_real_file() {
 
 fn tagged_mp3() -> Vec<u8> {
     fn text_frame(id: &str, text: &str) -> Vec<u8> {
-        let mut body = vec![0x03];
+        let mut body = vec![0x03]; // UTF-8
         body.extend_from_slice(text.as_bytes());
         let mut f = Vec::new();
         f.extend_from_slice(id.as_bytes());
@@ -45,11 +45,11 @@ fn tagged_mp3() -> Vec<u8> {
         f
     }
     fn apic_frame(mime: &str, image: &[u8]) -> Vec<u8> {
-        let mut body = vec![0x03];
+        let mut body = vec![0x03]; // UTF-8
         body.extend_from_slice(mime.as_bytes());
         body.push(0);
-        body.push(0x03);
-        body.push(0);
+        body.push(0x03); // front cover
+        body.push(0); // empty description
         body.extend_from_slice(image);
         let mut f = Vec::new();
         f.extend_from_slice(b"APIC");

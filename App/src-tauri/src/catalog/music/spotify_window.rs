@@ -35,6 +35,7 @@ pub(crate) async fn open(app: &AppHandle, id: &str) -> Result<PlaylistPage, Stri
     let url = Url::parse(&format!("https://embed.spotify.com/playlist/{id}"))
         .map_err(|_| super::INVALID)?;
     let state = webview_fetch::run(app, "spotify-playlist", url, allowed, EXTRACT, TIMEOUT).await?;
-    spotify::list_from_state(&state, id)
-        .ok_or_else(|| "Spotify не показал треклист. Проверьте, что плейлист открыт для всех.".into())
+    spotify::list_from_state(&state, id).ok_or_else(|| {
+        "Spotify не показал треклист. Проверьте, что плейлист открыт для всех.".into()
+    })
 }

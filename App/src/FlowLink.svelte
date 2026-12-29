@@ -13,7 +13,7 @@
   const description=$derived(r && !available ? 'Только громкость' : r ? `${effects[r.effect]} · ${fadeLabel(r)}` : custom ? 'Выключен' : 'Настроить переход');
 </script>
 
-{#if !selection?.ids || selection.ids.has(to.id)}
+{#if !selection?.sorted && (!selection?.ids || selection.ids.has(to.id))}
 <div class={['flowLink',{linked:!!custom && adjacent}]}>
   <button class={{custom:!!custom}} onclick={()=>player.flow.open(player,from,to)} title="{from.title} → {to.title}" aria-label="Переход: {from.title} → {to.title}" aria-haspopup="dialog">
     {#if custom}<Link aria-hidden="true" />Переход · {:else}<Waves aria-hidden="true" />{/if}{description}

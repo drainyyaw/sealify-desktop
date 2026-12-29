@@ -62,13 +62,11 @@ ClickButton 'Primary'
 if (!$window.FindName('Options').IsVisible) { throw 'Expected setup options' }
 if ($motion -and !$window.FindName('PageOffset').HasAnimatedProperties) { throw 'Missing page slide' }
 Capture 'SealifySetup-Options'
-if (!$window.FindName('BuiltinPlaylists').IsVisible -or !$window.FindName('BuiltinPlaylists').IsEnabled) { throw 'Missing playlist choice' }
+if ($window.FindName('BuiltinPlaylists') -or $window.FindName('PlaylistsHint')) { throw 'Unexpected playlist choice' }
 $lyrics = $window.FindName('LyricsSync')
 if (!$lyrics.IsVisible -or !$lyrics.IsEnabled -or !$window.FindName('LyricsSize').Text.StartsWith('+')) { throw 'Missing LyricsSync choice' }
 $lyricsHint = $window.FindName('LyricsHint')
 if ($lyricsHint.TranslatePoint([Windows.Point]::new(0,$lyricsHint.ActualHeight), $window.FindName('Primary')).Y -gt -6) { throw 'LyricsSync overlaps primary button' }
-$hint = $window.FindName('PlaylistsHint')
-if ($hint.TranslatePoint([Windows.Point]::new(0,$hint.ActualHeight), $window.FindName('Primary')).Y -gt -6) { throw 'Playlist option overlaps primary button' }
 if ($window.FindName('RecordOffset').X -ne 12) { throw 'Record did not move into the options position' }
 if (!$Test) { return }
 
@@ -82,21 +80,18 @@ $sandbox = "$pwd\target\setup\test\$([guid]::NewGuid().ToString('N'))"
 $destination = "$sandbox\$([char]0x41c)$([char]0x443) 12\Sealify"
 $local = [Reflection.BindingFlags]'NonPublic,Instance'
 $window.GetType().GetMethod('SelectDirectory', $local).Invoke($window, @($destination))
-if (!$window.FindName('BuiltinPlaylists').IsChecked) { throw 'Fresh installation should offer the built-in playlists' }
 if (!$lyrics.IsChecked) { throw 'Fresh installation should include LyricsSync by default' }
 $fullSize = $window.FindName('DiskSpace').Text
 $lyrics.IsChecked = $false
 if ($fullSize -eq $window.FindName('DiskSpace').Text) { throw 'Disk space ignores LyricsSync' }
-$window.FindName('BuiltinPlaylists').IsChecked = $false
 $window.FindName('Desktop').IsChecked = $false
 ClickButton 'Back'
 if (!$window.FindName('WelcomeText').IsVisible -or $window.FindName('Back').IsVisible) { throw 'Back failed' }
 ClickButton 'Primary'
 if ($window.FindName('Desktop').IsChecked -or $window.FindName('Location').ToolTip -ne $destination) { throw 'Lost setup options' }
-if ($window.FindName('BuiltinPlaylists').IsChecked) { throw 'Back lost the playlist opt-out' }
 if ($lyrics.IsChecked) { throw 'Back lost the LyricsSync opt-out' }
 $window.FindName('Desktop').IsChecked = $true
-Capture 'WithoutPlaylists'
+Capture 'WithoutLyricsSync'
 
 $type = $window.GetType()
 $timer = $type.GetField('jokeTimer', $local).GetValue($window)
@@ -176,7 +171,7 @@ ClickPrimary 'Complete'
 Capture 'Complete'
 if ((Get-FileHash -LiteralPath "$destination\Sealify.exe").Hash -ne $hash) { throw 'Wrong player' }
 if ([Microsoft.Win32.Registry]::GetValue($key, 'InstallLocation', $null) -ne $destination) { throw 'Wrong install location' }
-if ([Microsoft.Win32.Registry]::GetValue($key, 'LoadBuiltinPlaylists', -1) -ne 0) { throw 'Playlist opt-out was not saved' }
+if ([Microsoft.Win32.Registry]::GetValue($key, 'LoadBuiltinPlaylists', -1) -ne -1) { throw 'Obsolete playlist setting was created' }
 $module = "$destination\LyricsSync"
 if ((Test-Path -LiteralPath $module) -or [Microsoft.Win32.Registry]::GetValue($key, 'LyricsSync', -1) -ne 0) { throw 'LyricsSync opt-out failed' }
 $baseSize = [Microsoft.Win32.Registry]::GetValue($key, 'EstimatedSize', 0)
@@ -189,22 +184,20 @@ $window = New-Preview
 ClickPrimary 'Options'
 if ($window.FindName('Browse').IsVisible) { throw 'Update destination must be locked' }
 if (!$window.FindName('Desktop').IsChecked) { throw 'Desktop shortcut preference not restored' }
-if ($window.FindName('BuiltinPlaylists').IsChecked) { throw 'Update forgot the playlist opt-out' }
 if ($window.FindName('LyricsSync').IsChecked) { throw 'Update forgot the LyricsSync opt-out' }
 $window.FindName('LyricsSync').IsChecked = $true
 if ($fullSize -ne $window.FindName('DiskSpace').Text) { throw 'Wrong total size after enabling LyricsSync' }
-$window.FindName('BuiltinPlaylists').IsChecked = $true
+[Microsoft.Win32.Registry]::SetValue($key, 'LoadBuiltinPlaylists', 1)
 $window.FindName('Desktop').IsChecked = $false
 Capture 'Update'
 $lock = [IO.File]::OpenRead("$destination\Sealify.exe")
 try { ClickPrimary 'Failed' } finally { $lock.Dispose() }
 if ((Get-FileHash -LiteralPath "$destination\Sealify.exe").Hash -ne $hash) { throw 'Damaged locked player' }
-if ([Microsoft.Win32.Registry]::GetValue($key, 'LoadBuiltinPlaylists', -1) -ne 0) { throw 'Failed update changed the playlist choice' }
+if ([Microsoft.Win32.Registry]::GetValue($key, 'LoadBuiltinPlaylists', -1) -ne 1) { throw 'Failed update changed the old installation' }
 if (Test-Path -LiteralPath $module) { throw 'Locked update left a partial LyricsSync installation' }
 ClickPrimary 'Options'
-if (!$window.FindName('BuiltinPlaylists').IsChecked) { throw 'Retry lost the playlist choice' }
 ClickPrimary 'Complete'
-if ([Microsoft.Win32.Registry]::GetValue($key, 'LoadBuiltinPlaylists', -1) -ne 1) { throw 'Playlist opt-in was not saved' }
+if ([Microsoft.Win32.Registry]::GetValue($key, 'LoadBuiltinPlaylists', -1) -ne -1) { throw 'Obsolete playlist setting was not removed' }
 if ([Microsoft.Win32.Registry]::GetValue($key, 'LyricsSync', -1) -ne 1) { throw 'LyricsSync opt-in was not saved' }
 if ([Microsoft.Win32.Registry]::GetValue($key, 'EstimatedSize', 0) -le $baseSize) { throw 'Incorrect LyricsSync size in Windows' }
 $payload = @(Get-ChildItem -LiteralPath $LyricsSyncDir -Recurse -File -Force)
@@ -240,7 +233,6 @@ function Update-Player([bool]$desktop, [bool]$withLyrics = $false) {
     $script:window.Close()
     $script:window = New-Preview
     ClickPrimary 'Options'
-    if (!$window.FindName('BuiltinPlaylists').IsChecked) { throw 'Update forgot the playlist opt-in' }
     $window.FindName('Desktop').IsChecked = $desktop
     $window.FindName('LyricsSync').IsChecked = $withLyrics
     ClickPrimary 'Complete'
@@ -295,4 +287,4 @@ if ((Get-Content -LiteralPath "$destination\SealifyData\keep.txt") -ne 'Saved li
 if ((Get-ChildItem -LiteralPath $destination | Sort-Object Name).Name -join ',' -ne 'other.txt,SealifyData') { throw 'Unexpected uninstall leftovers' }
 if ((Get-Content -LiteralPath $other) -ne 'Keep me') { throw 'Unrelated file changed' }
 Remove-Item -LiteralPath $sandbox -Recurse
-Write-Output 'Passed: LyricsSync installation, opt-out, update, rollback, removal, manual copy protection, playlists, shortcuts and uninstall.'
+Write-Output 'Passed: LyricsSync installation, opt-out, update, rollback, removal, manual copy protection, shortcuts and uninstall.'

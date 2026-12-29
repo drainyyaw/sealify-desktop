@@ -2,7 +2,6 @@ import { invoke } from '@tauri-apps/api/core';
 import type { Playlist } from './Playlists';
 import { metadata } from './SoundCloud';
 import { Shelves } from './Shelves.svelte';
-import type { Mix } from './Mixes';
 
 export class PlaylistStore {
   readonly shelves=new Shelves();
@@ -10,24 +9,15 @@ export class PlaylistStore {
   selected=$state('');
   current=$derived(this.lists.find(list=>list.url===this.selected));
   personal=$derived(this.shelves.data.personal.find(list=>list.key===this.selected));
-  mixCatalog=$state.raw<Mix[]>([]);
-  mixes=$derived(this.mixCatalog.filter(mix=>!this.shelves.data.removed.includes('mix:'+mix.cover)));
-  builtin=$derived(this.mixes.find(mix=>'mix:'+mix.cover===this.selected));
   busy=$state(false);
   error=$state('');
-
-  async loadMixes() {
-    try {
-      if(await invoke<boolean>('builtin_playlists_enabled')===false)return;
-      this.mixCatalog=(await import('./Mixes')).allMixes;
-    } catch { this.error='Не удалось загрузить готовые плейлисты Sealify.'; }
-  }
 
   async restore() {
     this.busy=true;
     try {
       const lists=await invoke<Playlist[]>('saved_playlists');
       this.lists=(lists ?? []).map(list=>({...list,tracks:list.tracks.map(t=>t.widgetId ? {...t,access:'widget' as const} : t)}));
+      return this.lists.map(list=>list.url);
     } catch (e) { this.error=String(e); }
     finally { this.busy=false; }
   }

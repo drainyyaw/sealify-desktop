@@ -1,3 +1,16 @@
+//! # Example
+//!
+//! ```no_run
+//! use vk_music::VkMusic;
+//!
+//! # async fn run() -> Result<(), vk_music::Error> {
+//! let vk = VkMusic::login("user@example.com", "password").await?;
+//! let tracks = vk.search("daft punk").await?;
+//! println!("{} results", tracks.len());
+//! # Ok(())
+//! # }
+//! ```
+
 pub mod error;
 
 use std::path::Path;
@@ -88,8 +101,11 @@ impl VkMusic {
         let resp = http.get(&url).send().await?;
         let status = resp.status();
         let body = resp.text().await?;
-        let data: serde_json::Value = serde_json::from_str(&body)
-            .map_err(|_| Error::Status { url: url.clone(), status, body: body.chars().take(200).collect() })?;
+        let data: serde_json::Value = serde_json::from_str(&body).map_err(|_| Error::Status {
+            url: url.clone(),
+            status,
+            body: body.chars().take(200).collect(),
+        })?;
         if let Some(token) = data["access_token"].as_str() {
             return Ok(Self {
                 http,
@@ -100,7 +116,10 @@ impl VkMusic {
         let descr = data["error_description"].as_str().unwrap_or(err);
         if err == "need_validation" || data["validation_type"].is_string() {
             return Err(Error::TwoFactorRequired {
-                validation_type: data["validation_type"].as_str().unwrap_or("2fa").to_string(),
+                validation_type: data["validation_type"]
+                    .as_str()
+                    .unwrap_or("2fa")
+                    .to_string(),
                 phone_mask: data["phone_mask"].as_str().map(str::to_owned),
             });
         }
@@ -177,7 +196,11 @@ impl VkMusic {
                 ],
             )
             .await?;
-        let title = meta["title"].as_str().unwrap_or_default().trim().to_string();
+        let title = meta["title"]
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         let resp = self
             .call(
                 "audio.get",
@@ -254,7 +277,10 @@ impl VkMusic {
                 body: body.chars().take(200).collect(),
             });
         }
-        let base = url.rsplit_once('/').map(|(b, _)| format!("{b}/")).unwrap_or_default();
+        let base = url
+            .rsplit_once('/')
+            .map(|(b, _)| format!("{b}/"))
+            .unwrap_or_default();
         let mut segments = Vec::new();
         for line in body.lines() {
             let line = line.trim();
@@ -337,7 +363,10 @@ fn parse_audios(items: &serde_json::Value) -> Vec<Audio> {
                 artist: a["artist"].as_str().unwrap_or_default().trim().to_string(),
                 title: a["title"].as_str().unwrap_or_default().trim().to_string(),
                 duration_s: a["duration"].as_u64().unwrap_or_default(),
-                url: a["url"].as_str().filter(|u| !u.is_empty()).map(str::to_owned),
+                url: a["url"]
+                    .as_str()
+                    .filter(|u| !u.is_empty())
+                    .map(str::to_owned),
             })
         })
         .collect()
@@ -347,7 +376,10 @@ pub fn parse_audios_url(input: &str) -> Option<i64> {
     let rest = input
         .strip_prefix("https://vk.com/audios")
         .or_else(|| input.strip_prefix("https://m.vk.com/audios"))?;
-    let id: String = rest.chars().take_while(|c| c.is_ascii_digit() || *c == '-').collect();
+    let id: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '-')
+        .collect();
     id.parse().ok()
 }
 
@@ -356,7 +388,10 @@ pub fn parse_audio_url(input: &str) -> Option<(i64, i64)> {
         .strip_prefix("https://vk.com/audio/")
         .or_else(|| input.strip_prefix("https://m.vk.com/audio/"))?;
     let (owner, id) = rest.split_once('_')?;
-    let owner: String = owner.chars().take_while(|c| c.is_ascii_digit() || *c == '-').collect();
+    let owner: String = owner
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '-')
+        .collect();
     let id: String = id.chars().take_while(|c| c.is_ascii_digit()).collect();
     Some((owner.parse().ok()?, id.parse().ok()?))
 }
@@ -367,7 +402,10 @@ pub fn parse_playlist_url(input: &str) -> Option<(i64, i64)> {
         .or_else(|| input.strip_prefix("https://m.vk.com/music/playlist/"))
         .or_else(|| input.strip_prefix("https://vk.com/audio_playlist"))?;
     let (owner, id) = rest.split_once('_')?;
-    let owner: String = owner.chars().take_while(|c| c.is_ascii_digit() || *c == '-').collect();
+    let owner: String = owner
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '-')
+        .collect();
     let id: String = id.chars().take_while(|c| c.is_ascii_digit()).collect();
     Some((owner.parse().ok()?, id.parse().ok()?))
 }
@@ -399,7 +437,9 @@ fn url_encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
             _ => {
                 out.push('%');
                 out.push_str(&format!("{b:02X}"));
@@ -415,8 +455,14 @@ mod tests {
 
     #[test]
     fn parses_audios_url() {
-        assert_eq!(parse_audios_url("https://vk.com/audios37663148"), Some(37663148));
-        assert_eq!(parse_audios_url("https://vk.com/audios-123456"), Some(-123456));
+        assert_eq!(
+            parse_audios_url("https://vk.com/audios37663148"),
+            Some(37663148)
+        );
+        assert_eq!(
+            parse_audios_url("https://vk.com/audios-123456"),
+            Some(-123456)
+        );
         assert_eq!(parse_audios_url("https://vk.com/audio/1_2"), None);
     }
 

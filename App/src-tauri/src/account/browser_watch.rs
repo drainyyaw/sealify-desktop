@@ -77,9 +77,13 @@ unsafe extern "system" fn collect_browser(
     hwnd: windows_sys::Win32::Foundation::HWND,
     param: windows_sys::Win32::Foundation::LPARAM,
 ) -> i32 {
+    // SAFETY: EnumWindows calls us synchronously with a valid list pointer
+    // for the duration of the enumeration.
     let list = unsafe { &mut *(param as *mut Vec<windows_sys::Win32::Foundation::HWND>) };
+    // SAFETY: hwnd is a live top-level window handle for the duration of the callback.
     if unsafe { IsWindowVisible(hwnd) } != 0 {
         let mut buf = [0u16; 64];
+        // SAFETY: buf is a writable 64-wide UTF-16 buffer.
         let len = unsafe { GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
         if len > 0 {
             let class = String::from_utf16_lossy(&buf[..len as usize]);
@@ -112,13 +116,17 @@ fn scan_browsers(extract: fn(&str) -> Option<String>) -> Option<String> {
             };
             let Ok(count) = edits.Length() else { continue };
             for i in 0..count {
-                let Ok(edit) = edits.GetElement(i) else { continue };
+                let Ok(edit) = edits.GetElement(i) else {
+                    continue;
+                };
                 let Ok(pattern) =
                     edit.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
                 else {
                     continue;
                 };
-                let Ok(value) = pattern.CurrentValue() else { continue };
+                let Ok(value) = pattern.CurrentValue() else {
+                    continue;
+                };
                 let text = value.to_string();
                 if let Some(token) = extract(&text) {
                     return Some(token);

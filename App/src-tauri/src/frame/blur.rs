@@ -43,6 +43,8 @@ impl IGraphicsEffectD2D1Interop_Impl for Gaussian_Impl {
         if name.is_null() || index.is_null() || mapping.is_null() {
             return Err(E_POINTER.into());
         }
+        // SAFETY: Composition supplies a terminated name and writable outputs
+        // for the duration of this private effect's interface call.
         unsafe {
             if !name
                 .as_wide()
@@ -62,8 +64,8 @@ impl IGraphicsEffectD2D1Interop_Impl for Gaussian_Impl {
     }
     fn GetProperty(&self, index: u32) -> Result<IPropertyValue> {
         match index {
-            0 => PropertyValue::CreateSingle(0.0)?,
-            1 => PropertyValue::CreateUInt32(1)?,
+            0 => PropertyValue::CreateSingle(0.0)?, // StandardDeviation
+            1 => PropertyValue::CreateUInt32(1)?,   // Balanced optimization
             2 => PropertyValue::CreateUInt32(1)?,
             _ => return Err(E_INVALIDARG.into()),
         }

@@ -30,6 +30,8 @@ pub struct PublicTrack {
     artist: String,
     title: String,
     duration_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    plays: Option<u64>,
     artwork: Option<String>,
     album_title: Option<String>,
     credits: Option<String>,
@@ -118,6 +120,7 @@ fn public_track(entities: &Value, id: u64) -> Option<PublicTrack> {
         artist: text(&user["username"], 200)?,
         title: text(&row["title"], 500)?,
         duration_ms: full,
+        plays: row["playback_count"].as_u64(),
         artwork: row["artwork_url"]
             .as_str()
             .filter(|s| {
@@ -240,12 +243,13 @@ mod tests {
             "tracks":{"soundcloud:tracks:3":{"data":{"id":3,"policy":"ALLOW"}},"soundcloud:tracks:8":{"data":{"id":8,"policy":"BLOCK"}},
                 "soundcloud:tracks:2":{"data":{"id":2,"urn":"soundcloud:tracks:2","kind":"track","policy":"ALLOW","public":true,"sharing":"public",
                 "streamable":true,"embeddable_by":"all","state":"finished","user_id":4,"user":"soundcloud:users:4","title":"Song",
-                "duration":125000,"full_duration":125005,"permalink_url":"https://soundcloud.com/band/song","media":"ignored"}}},
+                "duration":125000,"full_duration":125005,"playback_count":31500,"permalink_url":"https://soundcloud.com/band/song","media":"ignored"}}},
             "users":{"soundcloud:users:4":{"data":{"id":4,"username":"Band","permalink":"band","permalink_url":"https://soundcloud.com/band"}}}
         }}});
         let page = index(&data, url).unwrap();
         assert_eq!(page.ids, vec![Some(3), Some(2), Some(8)]);
         assert_eq!(page.tracks.len(), 1);
+        assert_eq!(page.tracks[0].plays, Some(31500));
         assert_eq!(page.restricted, [8]);
         assert!(!serde_json::to_string(&page).unwrap().contains("ignored"));
         assert!(index(&data, "https://soundcloud.com/listener/sets/other").is_none());

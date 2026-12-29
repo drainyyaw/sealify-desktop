@@ -17,6 +17,7 @@ use std::{
 use tauri::{AppHandle, DragDropEvent, Emitter, Manager, State, Window, WindowEvent, ipc::Channel};
 use zip::unstable::read::ZipIterable;
 
+pub mod edits;
 pub mod metadata;
 
 const MAX_TRACK: u64 = 512 * 1024 * 1024;
@@ -159,6 +160,15 @@ fn root(app: &AppHandle) -> Result<PathBuf, &'static str> {
 
 pub(crate) fn valid_key(key: &str) -> bool {
     key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn content_key(hash: Sha256) -> String {
+    use std::fmt::Write as _;
+    let mut key = String::with_capacity(64);
+    for byte in hash.finalize() {
+        write!(key, "{byte:02x}").unwrap();
+    }
+    key
 }
 
 fn ordinary(meta: &fs::Metadata) -> bool {
@@ -336,11 +346,7 @@ impl Batch<'_> {
             self.report.skipped += 1;
             return Ok(());
         }
-        use std::fmt::Write as _;
-        let mut key = String::with_capacity(64);
-        for byte in hash.finalize() {
-            write!(key, "{byte:02x}").unwrap();
-        }
+        let key = content_key(hash);
         if saved(self.root, &key).is_some() {
             self.members.push(key);
             self.report.duplicates += 1;
@@ -364,7 +370,7 @@ impl Batch<'_> {
             self.report.skipped += 1;
             return Ok(());
         }
-        let (tags, cover) = sealify_core::read_tags(temp.path())
+        let (tags, cover) = metadata::read_tags(temp.path(), ext == "wav")
             .unwrap_or_else(|| (sealify_core::Tags::default(), None));
         let title = tags
             .title
@@ -775,6 +781,7 @@ pub async fn remove_import(app: AppHandle, id: String) -> Result<(), &'static st
     let _ = storage::forget(&path.with_file_name("liked"));
     let _ = storage::forget(&path.with_file_name(metadata::CACHE));
     let _ = storage::forget(&path.with_file_name(metadata::LINKS));
+    let _ = storage::forget(&path.with_file_name(edits::SIDECAR));
     for ext in ["png", "webp", "gif", "jpg"] {
         let _ = storage::forget(&path.with_file_name(format!("cover.{ext}")));
     }

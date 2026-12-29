@@ -15,6 +15,7 @@
   import CircleOff from '@lucide/svelte/icons/circle-off';
   import X from '@lucide/svelte/icons/x';
   import { tick } from 'svelte';
+  import { floatingPanel } from './FloatingPanel';
   import { prefersReducedMotion } from 'svelte/motion';
   import type { CoverAccent } from './Accent';
   import type { Preferences } from './Preferences.svelte';
@@ -34,6 +35,7 @@
   let piece=$state<Piece>();
   let panel:HTMLDivElement;
   let trigger:HTMLButtonElement|undefined;
+  const position=floatingPanel(()=>trigger,'bottom',10);
   const colors:[CoverAccent|undefined,string][]=[[undefined,'Выкл.'],['palette','Из палитры'],['artwork','С обложки']];
   function dismiss(){
     if(panel?.matches(':popover-open'))panel.hidePopover();
@@ -45,11 +47,6 @@
     await tick();
     if(!button.isConnected || trigger!==button)return;
     panel.showPopover();
-    const box=button.getBoundingClientRect();
-    const x=box.left+(box.width-panel.offsetWidth)/2;
-    const y=box.bottom+10+panel.offsetHeight<=innerHeight-8 ? box.bottom+10 : box.top-panel.offsetHeight-10;
-    panel.style.left=`${Math.max(8,Math.min(x,innerWidth-panel.offsetWidth-8))}px`;
-    panel.style.top=`${Math.max(8,Math.min(y,innerHeight-panel.offsetHeight-8))}px`;
     panel.querySelector<HTMLElement>('select:enabled,button:enabled')?.focus({preventScroll:true});
   }
   function change(update:Partial<NoticeOptions>){
@@ -67,16 +64,24 @@
   }
 </script>
 
-<svelte:window onresize={dismiss} />
 
 {#snippet colorModes()}
-  <div class="prefRow colorRow">Цвета обложки
-    <div class="switches colors" role="group" aria-label="Цвета обложки в уведомлении">
-      {#each colors as [id,label]}
-        <button data-notice-accent={id??'off'} aria-pressed={value.coverAccent===id} onclick={()=>change({coverAccent:id})}>{label}</button>
-      {/each}
+  {#if preferences.materialActive}
+    <button class="prefRow" role="switch" data-notice-material aria-checked={preferences.material.tintNotifications}
+      onclick={()=>{
+        preferences.setMaterial({tintNotifications:!preferences.material.tintNotifications});
+        if(value.mode==='desktop')preferences.noticePreview++;
+      }}>Цвета темы Material<i aria-hidden="true"></i></button>
+  {/if}
+  {#if !preferences.noticeMaterial}
+    <div class="prefRow colorRow">Цвета обложки
+      <div class="switches colors" role="group" aria-label="Цвета обложки в уведомлении">
+        {#each colors as [id,label]}
+          <button data-notice-accent={id??'off'} aria-pressed={value.coverAccent===id} onclick={()=>change({coverAccent:id})}>{label}</button>
+        {/each}
+      </div>
     </div>
-  </div>
+  {/if}
 {/snippet}
 
 <div class="noticeSettings" inert={!preferences.ready}>
@@ -136,7 +141,7 @@
     <div class="dialogTitle"><h2 id="details-heading">Элементы уведомления</h2><button class="icon" aria-label="Закрыть" onclick={()=>details.close()}><X /></button></div>
     {#if !piece}{@render controls()}{/if}
   </dialog>
-  <div bind:this={panel} class="piecePanel glassPopup" data-settings-piece={piece} role="dialog" tabindex="-1" aria-labelledby="piece-title" popover="auto"
+  <div bind:this={panel} {@attach position} class="piecePanel glassPopup" data-settings-piece={piece} role="dialog" tabindex="-1" aria-labelledby="piece-title" popover="auto"
     ontoggle={()=>{if(!panel.matches(':popover-open')){piece=undefined;trigger=undefined;}}}
     onkeydown={e=>{if(e.key==='Escape'){e.stopPropagation();e.preventDefault();dismiss();trigger?.focus({preventScroll:true});}}}>
     {#if piece}
@@ -200,7 +205,7 @@
   .switches button{font-size:.91rem;font-weight:650;letter-spacing:-.015em;color:var(--muted);height:2rem;border-radius:99px;padding:0 .87rem}
   .modesList button,.colors button{font-size:.81rem;padding:0 .47rem}.scales button{padding-inline:.74rem}
   .colorRow{flex-wrap:wrap}.colors{margin-left:auto}
-  .piecePanel[popover]{position:fixed;inset:auto;margin:0;width:min(24rem,94vw);max-height:calc(100dvh - 16px);overflow:auto;padding:.8rem 1.1rem 1rem;overscroll-behavior:contain}
+  .piecePanel[popover]{position:fixed;inset:auto;margin:0;width:min(24rem,94vw);max-height:var(--panel-height,calc(100dvh - 20px));overflow:auto;padding:.8rem 1.1rem 1rem;overscroll-behavior:contain}
   .piecePanel .panelTitle{padding-bottom:.5rem;border-bottom:1px solid var(--rule)}
   .piecePanel .prefRow{min-height:3rem;padding-block:.45rem}
   .piecePanel .colors{margin:0;width:100%}.piecePanel .colors button{flex:1}

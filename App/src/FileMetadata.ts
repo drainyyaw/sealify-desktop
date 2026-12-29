@@ -5,7 +5,9 @@ import type { CachedLinks } from './FileMatching';
 
 export type FileTags=Partial<Record<'title'|'artist'|'album'|'albumArtist'|'composer'|'genre'|'date'|'track'|
   'label'|'isrc'|'bpm'|'source'|'description'|'comment'|'encoder',string|null>> & {sampleRate?:number|null;channels?:number|null};
-export type FileScan={tags:FileTags;hasCover:boolean;bytes:number;modified?:number;links?:CachedLinks};
+export type TagEdits={title:string;artist:string;album:string;albumArtist:string;genre:string;composer:string;comment:string;
+  year:number|null;track:number|null;bpm:number|null;cover:string|null};
+export type FileScan={tags:FileTags;hasCover:boolean;bytes:number;modified?:number;links?:CachedLinks;edits?:TagEdits};
 export type FileInfo=ReturnType<typeof describeFile>;
 type Origin={url:string;provider:Exclude<Service,'all'>};
 const directHosts:Record<string,Origin['provider']>={'www.jamendo.com':'jamendo','audius.co':'audius','hearthis.at':'hearthis','ccmixter.org':'ccmixter','openverse.org':'openverse'};
@@ -51,7 +53,7 @@ export function describeFile(scan:FileScan,fallback:string) {
   const credit=field(desc,/^(?:Artist|Исполнитель|Артист)[ \t]*:[ \t]*(.+)$/imu);
   const named=field(desc,/^(?:Title|Название) *: *(.+)$/imu);
   const scoreBy=field(desc,/^(?:[^\n]{1,120} +)?(?:OST|Soundtrack|Music|Score) +(?:composed +)?by +(.+)$/imu);
-  const composer=t.composer || scoreBy || field(desc,/^(?:Music|Composer|Composed by|Музыка|Композитор) *: *(.+)$/imu);
+  let composer=t.composer || scoreBy || field(desc,/^(?:Music|Composer|Composed by|Музыка|Композитор) *: *(.+)$/imu);
   const lyricist=field(desc,/^(?:Lyrics|Слова|Текст) *: *(.+)$/imu);
   const albumCredit=field(desc,/^(?:Album|Альбом) *: *(.+)$/imu);
   let album=t.album?.trim() || albumCredit?.replace(/\s+[-–—]\s+\d{4}$/,'');
@@ -90,19 +92,29 @@ export function describeFile(scan:FileScan,fallback:string) {
   }
   if(named && credit && (!tagged || same(title,raw)))title=named;
   album ||= work;
-  const soundtrackTitle=work || (album && soundtrack.test(album) ? album : undefined);
-  const channelOnly=!!(video && uploader && !confirmed && !inferred && artist===uploader);
-  const channel=video && uploader && (channelOnly || artist!==uploader) ? uploader : undefined;
+  const edits=scan.edits;
+  const channelOnly=!edits && !!(video && uploader && !confirmed && !inferred && artist===uploader);
   if(channelOnly)artist=undefined;
+  let genre=t.genre && !/^(?:music|people & blogs|gaming|entertainment|other|unknown)$/iu.test(t.genre) ? t.genre : undefined;
+  if(edits){
+    title=edits.title;artist=edits.artist || undefined;album=edits.album || undefined;
+    number=edits.track?.toString();composer=edits.composer || undefined;genre=edits.genre || undefined;
+    work=undefined;inferred=false;confirmed=!!artist;
+  }
+  const channel=video && uploader && artist!==uploader ? uploader : undefined;
+  const soundtrackTitle=work || (album && soundtrack.test(album) ? album : undefined);
   const version=title.match(/\(([^()]*(?:remaster(?:ed)?|instrumental|karaoke|remix|live|sped up|slowed|инструментал|караоке)[^()]*)\)\s*$/iu)?.[1];
   const released=field(desc,/^(?:Released on|Дата релиза):\s*(\d{4}-\d{2}-\d{2})\s*$/imu) ?? albumCredit?.match(/\s[-–—]\s(\d{4})$/u)?.[1];
   const label=t.label || field(desc,/^℗\s*(.+)$/mu);
-  const genre=t.genre && !/^(?:music|people & blogs|gaming|entertainment|other|unknown)$/iu.test(t.genre) ? t.genre : undefined;
   const hashtags=[...new Set(desc.match(/(?:^|\s)#[\p{L}\p{N}_-]{2,45}/gu)?.map(tag=>tag.trim()))].slice(0,12);
-  const keywords=[raw,artist,uploader,album,soundtrackTitle,composer,lyricist,label,t.isrc,t.date,released,genre,...hashtags,
+  const tags:FileTags=edits ? {...t,title,artist,album,albumArtist:edits.albumArtist,composer:edits.composer,genre:edits.genre,
+    date:edits.year?.toString(),track:number,bpm:edits.bpm?.toString(),comment:edits.comment} : t;
+  const keywords=[edits?.title ?? raw,artist,edits?.albumArtist ?? uploader,album,soundtrackTitle,composer,
+    lyricist,label,t.isrc,tags.date,released,genre,edits?.comment,edits?.bpm,...hashtags,
     origin && services[origin.provider],origin?.url].filter(Boolean).join(' ');
-  return {tags:t,origin,bytes:scan.bytes,hasCover:scan.hasCover,artist,title,album,number,composer,lyricist,channel,channelOnly,
-    soundtrack:soundtrackTitle,version,released,label,genre,hashtags,keywords,tagged,inferred,confirmed};
+  return {tags,originalTags:t,edits,origin,bytes:scan.bytes,hasCover:edits?.cover==null?scan.hasCover:!!edits.cover,
+    artist,title,album,number,composer,lyricist,channel,channelOnly,
+    soundtrack:soundtrackTitle,version,released,label,genre,hashtags,keywords,tagged:tagged && !edits,inferred,confirmed};
 }
 
 export function catalogTerms(info:FileInfo) {

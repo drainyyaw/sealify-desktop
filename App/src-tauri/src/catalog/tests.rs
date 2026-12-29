@@ -55,7 +55,9 @@ fn validate_public_pages_and_cdn_boundaries() {
 #[test]
 fn hearthis_stream_and_download_are_separate_and_private_to_rust() {
     let mut raw = json!({"title":"Music","user":{"username":"Artist"},"duration":"101","permalink_url":"https://hearthis.at/artist/track/","stream_url":"https://hearthis.app/artist/track/listen/?s=temporary", "download_url":"https://hearthis.app/artist/track/download/","download_filename":"track.mp3","downloadable":"0"});
+    raw["playback_count"] = json!("4802");
     let row = providers::hearthis(&raw).unwrap();
+    assert_eq!(row.plays, Some(4802));
     assert_eq!(row.duration_ms, Some(101000));
     assert!(!row.catalog.downloadable && row.download.is_none());
     raw["downloadable"] = json!("1");
@@ -139,7 +141,9 @@ fn gated_and_preview_sources_are_not_native_downloads() {
     let mut audius = json!({"id":"abcd","user":{"name":"Artist"},"title":"Song","permalink":"/a/song","is_streamable":true,"is_stream_gated":true});
     assert!(providers::audius(&audius).is_none());
     audius["is_stream_gated"] = json!(false);
+    audius["play_count"] = json!(128007);
     let row = providers::audius(&audius).unwrap();
+    assert_eq!(row.plays, Some(128007));
     assert!(row.stream.is_some() && row.download.is_none());
     let jamendo = json!({"id":"123","name":"Title","artist_name":"Artist","audio":"https://prod-1.storage.jamendo.com/?trackid=123&format=mp32"});
     assert!(providers::jamendo(&jamendo).unwrap().download.is_none());

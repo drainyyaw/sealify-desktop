@@ -5,6 +5,7 @@ export type QueueSource = {
   kind:'favorites'|'downloads'|'library'|'import'|'recent'|'matches'|'playlist'|'mix'|'album'|'artist'|'profile'|'publication'|'search'|'link'|'recommendations';
   title:string;
   key?:string;
+  sorted?:boolean;
   suggestions?:{key:string;originals?:ReadonlySet<string>};
 };
 
@@ -37,7 +38,7 @@ export function searchQueue(source?:QueueSource) {
 }
 
 export function playlistSource(source?:QueueSource) {
-  return !source || ['playlist','mix','favorites','downloads','library','import'].includes(source.kind);
+  return !source || !source.sorted && ['playlist','mix','favorites','downloads','library','import'].includes(source.kind);
 }
 
 export function flowQueue(q:Queue,current:string|undefined,pairs:readonly FlowEdge[]):Queue {

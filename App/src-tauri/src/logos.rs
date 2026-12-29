@@ -51,6 +51,9 @@ impl Logo {
     pub fn apply(self, window: &WebviewWindow) -> Result<(), &'static str> {
         const ERROR: &str = "Не удалось обновить значок на панели задач.";
         let hwnd = window.hwnd().map_err(|_| ERROR)?.0;
+        // SAFETY: the ID selects an embedded group in our own executable.
+        // LoadIconW returns a shared OS-owned handle. The previous icons may
+        // belong to Tao; neither they nor the shared handles are ours to free.
         unsafe {
             let module = GetModuleHandleW(null());
             if module.is_null() {
@@ -91,6 +94,7 @@ mod tests {
             } else {
                 assert_eq!(logo.asset(), format!("sealify_{name}"));
             }
+            // SAFETY: load only our own shared icon resources.
             let icon = unsafe { LoadIconW(GetModuleHandleW(null()), logo as u16 as usize as _) };
             assert!(!icon.is_null(), "{name}");
         }

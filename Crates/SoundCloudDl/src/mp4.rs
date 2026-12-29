@@ -70,21 +70,19 @@ pub fn parse_init(init: &[u8]) -> Result<InitInfo> {
             ftyp = Some(init[box_.start..box_.start + box_.size].to_vec());
             Ok(())
         }
-        b"moov" => {
-            boxes(payload, |trak, trak_payload| {
-                if &trak.kind == b"trak" {
-                    let mut found = false;
-                    parse_trak(
-                        trak_payload,
-                        &mut timescale,
-                        &mut track_id,
-                        &mut sample_entry,
-                        &mut found,
-                    )?;
-                }
-                Ok(())
-            })
-        }
+        b"moov" => boxes(payload, |trak, trak_payload| {
+            if &trak.kind == b"trak" {
+                let mut found = false;
+                parse_trak(
+                    trak_payload,
+                    &mut timescale,
+                    &mut track_id,
+                    &mut sample_entry,
+                    &mut found,
+                )?;
+            }
+            Ok(())
+        }),
         _ => Ok(()),
     })?;
 
@@ -230,10 +228,10 @@ fn fragment_layout(fragment: &[u8]) -> Result<(usize, Vec<Entry>)> {
                     let flags = be32(tpayload, 0) & 0x00ff_ffff;
                     let mut pos = 8usize;
                     if flags & 0x000001 != 0 {
-                        pos += 8;
+                        pos += 8; // base_data_offset
                     }
                     if flags & 0x000002 != 0 {
-                        pos += 4;
+                        pos += 4; // sample_description_index
                     }
                     if flags & 0x000008 != 0 {
                         default_dur = be32(tpayload, pos);
@@ -260,7 +258,7 @@ fn fragment_layout(fragment: &[u8]) -> Result<(usize, Vec<Entry>)> {
                         pos += 4;
                     }
                     if flags & 0x000004 != 0 {
-                        pos += 4;
+                        pos += 4; // first_sample_flags
                     }
                     sample_count = count;
                     for _ in 0..count {
@@ -275,7 +273,7 @@ fn fragment_layout(fragment: &[u8]) -> Result<(usize, Vec<Entry>)> {
                             pos += 4;
                         }
                         if flags & 0x000400 != 0 {
-                            pos += 4;
+                            pos += 4; // sample_flags
                         }
                         if flags & 0x000800 != 0 {
                             pos += 4;
@@ -453,16 +451,16 @@ fn build_moov(
     }
     let track_dur = total_ticks.min(u32::MAX as u64) as u32;
     let movie_dur = (total_ticks * 1000 / timescale.max(1) as u64).min(u32::MAX as u64) as u32;
-    let _ = movie_dur;
+    let _ = movie_dur; // used inside mvhd below
 
     let mut mvhd = Vec::new();
-    mvhd.extend_from_slice(&[0, 0, 0, 0]);
-    push_u32(&mut mvhd, 0);
-    push_u32(&mut mvhd, 0);
-    push_u32(&mut mvhd, 1000);
-    push_u32(&mut mvhd, movie_dur);
-    push_u32(&mut mvhd, 0x0001_0000);
-    push_u16(&mut mvhd, 0x0100);
+    mvhd.extend_from_slice(&[0, 0, 0, 0]); // version+flags
+    push_u32(&mut mvhd, 0); // creation
+    push_u32(&mut mvhd, 0); // modification
+    push_u32(&mut mvhd, 1000); // timescale
+    push_u32(&mut mvhd, movie_dur); // duration
+    push_u32(&mut mvhd, 0x0001_0000); // rate
+    push_u16(&mut mvhd, 0x0100); // volume
     push_u16(&mut mvhd, 0);
     push_u32(&mut mvhd, 0);
     push_u32(&mut mvhd, 0);
@@ -480,23 +478,23 @@ fn build_moov(
         push_u32(&mut mvhd, v);
     }
     for _ in 0..6 {
-        push_u32(&mut mvhd, 0);
+        push_u32(&mut mvhd, 0); // pre_defined
     }
-    push_u32(&mut mvhd, 2);
+    push_u32(&mut mvhd, 2); // next_track_id
 
     let mut tkhd = Vec::new();
-    tkhd.extend_from_slice(&[0, 0, 0, 0x07]);
+    tkhd.extend_from_slice(&[0, 0, 0, 0x07]); // version+flags (in movie/enabled)
     push_u32(&mut tkhd, 0);
     push_u32(&mut tkhd, 0);
     push_u32(&mut tkhd, info.track_id);
-    push_u32(&mut tkhd, 0);
+    push_u32(&mut tkhd, 0); // reserved
     push_u32(&mut tkhd, movie_dur);
     for _ in 0..2 {
         push_u32(&mut tkhd, 0);
     }
-    push_u16(&mut tkhd, 0);
-    push_u16(&mut tkhd, 0);
-    push_u16(&mut tkhd, 0x0100);
+    push_u16(&mut tkhd, 0); // layer
+    push_u16(&mut tkhd, 0); // alternate group
+    push_u16(&mut tkhd, 0x0100); // volume
     push_u16(&mut tkhd, 0);
     tkhd.extend_from_slice(
         &[
@@ -514,8 +512,8 @@ fn build_moov(
         .flat_map(|v| v.to_be_bytes())
         .collect::<Vec<u8>>(),
     );
-    push_u32(&mut tkhd, 0);
-    push_u32(&mut tkhd, 0);
+    push_u32(&mut tkhd, 0); // width
+    push_u32(&mut tkhd, 0); // height
 
     let mut mdhd = Vec::new();
     mdhd.extend_from_slice(&[0, 0, 0, 0]);
@@ -523,7 +521,7 @@ fn build_moov(
     mdhd.extend_from_slice(&0u64.to_be_bytes());
     push_u32(&mut mdhd, timescale);
     push_u32(&mut mdhd, track_dur);
-    push_u16(&mut mdhd, 0x55c4);
+    push_u16(&mut mdhd, 0x55c4); // language "und"
     push_u16(&mut mdhd, 0);
 
     let mut hdlr = Vec::new();
@@ -548,8 +546,8 @@ fn build_moov(
     };
     let url_payload = {
         let mut b = Vec::new();
-        push_u32(&mut b, 0);
-        push_u32(&mut b, 1);
+        push_u32(&mut b, 0); // version+flags
+        push_u32(&mut b, 1); // self-contained
         b
     };
     let url_box = {
@@ -560,7 +558,7 @@ fn build_moov(
     let dref_payload = {
         let mut b = Vec::new();
         push_u32(&mut b, 0);
-        push_u32(&mut b, 1);
+        push_u32(&mut b, 1); // entry_count
         b.extend_from_slice(&url_box);
         b
     };
@@ -577,7 +575,7 @@ fn build_moov(
 
     let mut stsd_payload = Vec::new();
     push_u32(&mut stsd_payload, 0);
-    push_u32(&mut stsd_payload, 1);
+    push_u32(&mut stsd_payload, 1); // entry_count
     stsd_payload.extend_from_slice(&info.sample_entry);
     let stsd = {
         let mut b = Vec::new();
@@ -585,14 +583,14 @@ fn build_moov(
         b
     };
 
-    let mut runs: Vec<(u32, u32)> = Vec::new();
+    let mut runs: Vec<(u32, u32)> = Vec::new(); // (count, delta)
     for s in samples {
         let dur = if s.duration == 0 { 1024 } else { s.duration };
-        if let Some(last) = runs.last_mut() {
-            if last.1 == dur {
-                last.0 += 1;
-                continue;
-            }
+        if let Some(last) = runs.last_mut()
+            && last.1 == dur
+        {
+            last.0 += 1;
+            continue;
         }
         runs.push((1, dur));
     }
@@ -615,10 +613,10 @@ fn build_moov(
     let stsc_payload = {
         let mut b = Vec::new();
         push_u32(&mut b, 0);
-        push_u32(&mut b, 1);
-        push_u32(&mut b, 1);
-        push_u32(&mut b, count);
-        push_u32(&mut b, 1);
+        push_u32(&mut b, 1); // entry_count
+        push_u32(&mut b, 1); // first_chunk
+        push_u32(&mut b, count); // samples_per_chunk
+        push_u32(&mut b, 1); // sample_description_index
         b
     };
     let stsc = {
@@ -630,7 +628,7 @@ fn build_moov(
     let stsz_payload = {
         let mut b = Vec::new();
         push_u32(&mut b, 0);
-        push_u32(&mut b, 0);
+        push_u32(&mut b, 0); // sample_size = 0 (varies)
         push_u32(&mut b, count);
         for s in samples {
             push_u32(&mut b, s.size);
@@ -646,7 +644,7 @@ fn build_moov(
     let stco_payload = {
         let mut b = Vec::new();
         push_u32(&mut b, 0);
-        push_u32(&mut b, 1);
+        push_u32(&mut b, 1); // entry_count
         push_u32(&mut b, mdat_payload_offset as u32);
         b
     };
@@ -736,9 +734,9 @@ fn build_moov(
 
 fn mdhd_box(_info: &InitInfo, timescale: u32, track_dur: u32) -> Vec<u8> {
     let mut b = Vec::new();
-    b.extend_from_slice(&[0, 0, 0, 0]);
-    push_u32(&mut b, 0);
-    push_u32(&mut b, 0);
+    b.extend_from_slice(&[0, 0, 0, 0]); // version+flags
+    push_u32(&mut b, 0); // creation
+    push_u32(&mut b, 0); // modification
     push_u32(&mut b, timescale);
     push_u32(&mut b, track_dur);
     push_u16(&mut b, 0x55c4);
