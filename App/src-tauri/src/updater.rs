@@ -128,25 +128,33 @@ fn open_verified(path: &Path, asset: &Asset) -> Result<File> {
 
 async fn fetch(folder: PathBuf, version: String, progress: impl Fn(u8)) -> Result<Package> {
     let client = release::client()?;
-    let base = format!("{RELEASES}/download/v{version}");
-    download(&client, &base, &folder, &version, progress).await
+    download(
+        &client,
+        release::TAGS,
+        RELEASES,
+        &folder,
+        &version,
+        progress,
+    )
+    .await
 }
 
 async fn download(
     client: &reqwest::Client,
-    base: &str,
+    tags: &str,
+    releases: &str,
     folder: &Path,
     version: &str,
     progress: impl Fn(u8),
 ) -> Result<Package> {
-    let manifest = release::manifest(client, base, version).await?;
+    let manifest = release::manifest(client, tags, version).await?;
     let (name, asset) = if needs_models(&manifest.lyrics) {
         ("SealifySetup.exe", manifest.setup)
     } else {
         ("SealifyUpdate.exe", manifest.player)
     };
     let mut response = client
-        .get(format!("{base}/{name}"))
+        .get(format!("{releases}/download/v{version}/{name}"))
         .timeout(Duration::from_secs(1800))
         .send()
         .await
@@ -513,12 +521,18 @@ mod tests {
         };
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/release");
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!(
-            "http://{}/download/v{VERSION}",
-            listener.local_addr().unwrap()
-        );
+        let base = format!("http://{}", listener.local_addr().unwrap());
         let server = std::thread::spawn(move || {
-            for name in ["latest.json", "latest.json.sig", "SealifyUpdate.exe"] {
+            for (url, name) in [
+                (
+                    format!("/refs/tags/v{VERSION}/Installer/Update.json"),
+                    "Update.json",
+                ),
+                (
+                    format!("/releases/download/v{VERSION}/SealifyUpdate.exe"),
+                    "SealifyUpdate.exe",
+                ),
+            ] {
                 let (mut socket, _) = listener.accept().unwrap();
                 socket
                     .set_read_timeout(Some(Duration::from_secs(5)))
@@ -526,7 +540,7 @@ mod tests {
                 let mut request = BufReader::new(&socket).lines();
                 assert_eq!(
                     request.next().unwrap().unwrap(),
-                    format!("GET /download/v{VERSION}/{name} HTTP/1.1")
+                    format!("GET {url} HTTP/1.1")
                 );
                 for line in request {
                     if line.unwrap().is_empty() {
@@ -546,11 +560,15 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let percent = Cell::new(0);
         let client = reqwest::Client::builder().no_proxy().build().unwrap();
-        let package =
-            tauri::async_runtime::block_on(download(&client, &base, folder.path(), VERSION, |n| {
-                assert!(percent.replace(n) < n);
-            }))
-            .unwrap();
+        let package = tauri::async_runtime::block_on(download(
+            &client,
+            &format!("{base}/refs/tags"),
+            &format!("{base}/releases"),
+            folder.path(),
+            VERSION,
+            |n| assert!(percent.replace(n) < n),
+        ))
+        .unwrap();
         server.join().unwrap();
         assert_eq!(percent.get(), 100);
         assert!(package.path.is_file());

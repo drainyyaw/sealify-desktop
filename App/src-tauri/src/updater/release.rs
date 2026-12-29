@@ -11,6 +11,7 @@ use windows_sys::Win32::Security::Cryptography::{
 
 const KEY: &str = include_str!("../../../../Installer/UpdateKey.pub");
 const LATEST: &str = "https://api.github.com/repos/drainyyaw/sealify-desktop/releases/latest";
+pub const TAGS: &str = "https://raw.githubusercontent.com/drainyyaw/sealify-desktop/refs/tags";
 pub const RELEASES: &str = "https://github.com/drainyyaw/sealify-desktop/releases";
 
 #[derive(Deserialize)]
@@ -169,14 +170,26 @@ fn verify(bytes: &[u8], signature: &[u8], expected: &str) -> Result<Manifest> {
     Ok(manifest)
 }
 
-pub async fn manifest(client: &Client, base: &str, expected: &str) -> Result<Manifest> {
-    let bytes = metadata(client, &format!("{base}/latest.json"), 4096)
-        .await
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SignedUpdate {
+    manifest: String,
+    signature: String,
+}
+
+fn unpack(bytes: &[u8], expected: &str) -> Result<Manifest> {
+    let update: SignedUpdate = serde_json::from_slice(bytes).map_err(|_| ERROR_VERIFY)?;
+    let signature = STANDARD
+        .decode(update.signature)
         .map_err(|_| ERROR_VERIFY)?;
-    let signature = metadata(client, &format!("{base}/latest.json.sig"), 64)
-        .await
-        .map_err(|_| ERROR_VERIFY)?;
-    verify(&bytes, &signature, expected)
+    verify(update.manifest.as_bytes(), &signature, expected)
+}
+
+pub async fn manifest(client: &Client, tags: &str, expected: &str) -> Result<Manifest> {
+    version(expected).ok_or(ERROR_VERIFY)?;
+    let url = format!("{tags}/v{expected}/Installer/Update.json");
+    let bytes = metadata(client, &url, 8192).await?;
+    unpack(&bytes, expected)
 }
 
 #[cfg(test)]
@@ -226,23 +239,46 @@ mod tests {
     }
 
     #[test]
+    fn signed_manifest_matches_tag_and_rejects_changes() {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Installer/Update.json");
+        let bytes = std::fs::read(path).unwrap();
+        assert!(bytes.len() <= 8192);
+        assert!(unpack(&bytes, VERSION).is_ok());
+        assert!(unpack(&bytes, "99.99.99").is_err());
+        let mut update: SignedUpdate = serde_json::from_slice(&bytes).unwrap();
+        let mut signature = STANDARD.decode(&update.signature).unwrap();
+        signature[0] ^= 1;
+        assert!(verify(update.manifest.as_bytes(), &signature, VERSION).is_err());
+        update.manifest.push(' ');
+        let changed =
+            serde_json::json!({"manifest": update.manifest, "signature": update.signature});
+        assert!(unpack(changed.to_string().as_bytes(), VERSION).is_err());
+        assert!(unpack(br#"{"manifest":"{}","signature":"!"}"#, VERSION).is_err());
+    }
+
+    #[test]
     #[ignore = "requires a locally signed release"]
     fn verify_built_release() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/release");
-        let mut bytes = std::fs::read(root.join("latest.json")).unwrap();
-        let mut signature = std::fs::read(root.join("latest.json.sig")).unwrap();
-        let assets = verify(&bytes, &signature, VERSION).unwrap();
+        let bytes = std::fs::read(root.join("Update.json")).unwrap();
+        let assets = unpack(&bytes, VERSION).unwrap();
+        if VERSION == "0.13.1" {
+            let update: SignedUpdate = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(
+                std::fs::read(root.join("latest.json")).unwrap(),
+                update.manifest.as_bytes()
+            );
+            assert_eq!(
+                std::fs::read(root.join("latest.json.sig")).unwrap(),
+                STANDARD.decode(update.signature).unwrap()
+            );
+        }
         for (name, asset) in [
             ("SealifyUpdate.exe", assets.player),
             ("SealifySetup.exe", assets.setup),
         ] {
             super::super::open_verified(&root.join(name), &asset).unwrap();
         }
-        assert!(verify(&bytes, &signature, "99.99.99").is_err());
-        bytes.push(b' ');
-        assert!(!signed(&bytes, &signature));
-        bytes.pop();
-        signature[0] ^= 1;
-        assert!(!signed(&bytes, &signature));
     }
 }

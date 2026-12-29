@@ -44,8 +44,19 @@ try {
         $signer.HashAlgorithm = [Security.Cryptography.CngAlgorithm]::Sha256
         $signature = $signer.SignData($bytes)
         if (!$signer.VerifyData($bytes, $signature)) { throw 'Update signature verification failed' }
-        [IO.File]::WriteAllBytes("$output\latest.json", $bytes)
-        [IO.File]::WriteAllBytes("$output\latest.json.sig", $signature)
+        $update = [ordered]@{
+            manifest = $manifest
+            signature = [Convert]::ToBase64String($signature)
+        } | ConvertTo-Json -Compress
+        [IO.File]::WriteAllText("$output\Update.json", $update, [Text.UTF8Encoding]::new($false))
+        if ($version -eq '0.13.1') {
+            [IO.File]::WriteAllBytes("$output\latest.json", $bytes)
+            [IO.File]::WriteAllBytes("$output\latest.json.sig", $signature)
+        }
     } finally { $signer.Dispose() }
-    Write-Output "Release v${version}: Sealify.exe, SealifySetup.exe, SealifyUpdate.exe, latest.json, latest.json.sig"
+    Write-Output "Before tagging v${version}, copy target\release\Update.json to Installer\Update.json and commit it."
+    Write-Output "Release v${version}: Sealify.exe, SealifySetup.exe, SealifyUpdate.exe"
+    if ($version -eq '0.13.1') {
+        Write-Output 'Also attach latest.json and latest.json.sig for clients running 0.13.0.'
+    }
 } finally { $key.Dispose() }
